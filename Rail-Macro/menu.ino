@@ -1,5 +1,7 @@
 
 /*
+    Configuración driver microstepper del motor:
+
             DRV8825	    M0	    M1	    M2
             -------------------------------
             Full step	Low	    Low	    Low
@@ -16,18 +18,17 @@
 // include the library code:
 #include <LiquidCrystal_I2C.h>
 #include <Wire.h>
-//#include <Stepper.h>
 #include <EEPROM.h>
 
 #define LCD_COLS 16
 #define LCD_ROWS 2
-//#define STEPS 2048
 
 // PINES
 #define PIN_SHUTTER      5
 #define PIN_M0          10
 #define PIN_M1           9
 #define PIN_M2           8
+#define PIN_EN           7
 #define PIN_STEP         3
 #define PIN_DIR          2
 #define PIN_RC_FRONT    12
@@ -35,7 +36,6 @@
 
 // initialize the library with the numbers of the interface pins
 LiquidCrystal_I2C lcd(0x27, 16, 2);
-//Stepper stepper(STEPS, 9, 11, 10, 12);
 
 // Carácter de pantalla "Micra"
 /*byte micra[8] = {
@@ -121,14 +121,13 @@ struct ParamValues
 };
 
 const unsigned long SCR_CANCEL_TIMEOUT = 3000; // 3s
-const unsigned long SCR_TIMEOUT = 30000;       // 60s inactivo
+const unsigned long SCR_TIMEOUT = 30000;       // milisegundos inactivo
 unsigned long nowMillis = 0;                   // guardar tiempo del evento (intervalo entre disparos)
 unsigned long nowMillisAbort = 0;              // guardar tiempo pregunta abortar proceso
 unsigned long nowMillisInactive = 0;           // tiempo desde la última vez que se pulsó un botón
 ParamValues pValues;
 MenuMode curMode;
 uint8_t backLightStatus = HIGH;
-//int stepsByDistance = 0;
 
 /**
  *  Arduino setup() method 
@@ -138,34 +137,26 @@ void setup()
     if (_EEPROMReadInt(0) == 255)   // Primer uso de la EPROM, todos los valores están a 255
         _EEPROMClear();             // Todo a 0, primer arranque (0 -> tomar valor por defecto de la propia estructura ParamValues)
     Serial.begin(115200);
+
     lcd.init();
     lcd.backlight();
 
     // Declaracion de pintes de los Pulsadores
-    pinMode(PUSH_LEFT, INPUT);
-    pinMode(PUSH_DOWN, INPUT);
-    pinMode(PUSH_RIGHT, INPUT);
-    pinMode(PIN_SHUTTER, OUTPUT);
-    pinMode(PIN_M0, OUTPUT);
-    pinMode(PIN_M1, OUTPUT);
-    pinMode(PIN_M2, OUTPUT);
+    pinMode(PUSH_LEFT, INPUT);      // Tecla Izq.
+    pinMode(PUSH_DOWN, INPUT);      // Tecla Enter
+    pinMode(PUSH_RIGHT, INPUT);     // Tecla Dcha.
+    pinMode(PIN_RC_FRONT, INPUT);   // Final carrera frontal
+    pinMode(PIN_RC_BACK, INPUT);    // Final carrera trasero
+    pinMode(PIN_SHUTTER, OUTPUT);   // Disparador cámara
+    pinMode(PIN_M0, OUTPUT);        // Pin de configuración de micropaso
+    pinMode(PIN_M1, OUTPUT);        // Pin de configuración de micropaso
+    pinMode(PIN_M2, OUTPUT);        // Pin de configuración de micropaso
+    pinMode(PIN_EN, OUTPUT);        // Habilitar/deshabilitar motor
     pinMode(PIN_DIR, OUTPUT);       // Motor paso a paso - Direccion
     pinMode(PIN_STEP, OUTPUT);      // Motor paso a paso - Pasos
-    pinMode(PIN_RC_FRONT, INPUT);   // final carrera frontal
-    pinMode(PIN_RC_BACK, INPUT);    // final carrera trasero
 
     //lcd.createChar(0, micra);
-
-    //stepper.setSpeed(10); // RPM del motor
-    updateStepDistance();
-
-    curMode.curScr = START;
-    curMode.mode = VIEW;
-    loadParamValues();
-    wakeUp();
-    refreshScreen();
-    
-    
+    startup();
 }
 
 /**
@@ -189,10 +180,11 @@ void loop()
     // En modo trabajo, y no está detenido
     if (curMode.mode == RUN && curMode.curScr != END)
     {
+        // Esperar el intervalo de tiempo definido por el usuario
         if ((nowMillis == 0) || (millis() - nowMillis) > pValues.interval)
         {
             doWork();
-            nowMillis = millis();
+            nowMillis = millis();   // reiniciar tiempo
             pValues.nPhotosCounter--;
             Serial.println(pValues.nPhotosCounter);
             
@@ -204,6 +196,17 @@ void loop()
         }
     }
     
+}
+
+// Inicio de la aplicación
+void startup(){
+    Serial.println("Inicio de la aplicación");
+    stepperOff();
+    loadParamValues();
+    wakeUp();
+    curMode.curScr = START;
+    curMode.mode = VIEW;
+    refreshScreen();
 }
 
 // Variar la velocidad de pulsación para algunas teclas según pantalla/modo
@@ -248,7 +251,7 @@ void setCommand(int button)
             }
             else if (curMode.mode == EDIT)
             {
-                _decParamValue();
+                decParamValue();
             }
             break;
 
@@ -261,7 +264,7 @@ void setCommand(int button)
             }
             else if (curMode.mode == EDIT)
             {
-                _incParamValue();
+                incParamValue();
             }
             break;
 
@@ -278,6 +281,10 @@ void setCommand(int button)
                     curMode.mode = VIEW;
                     lcd.noBlink();
                     saveParamValues();
+                    if (curMode.curScr == MOVE_CARRIAGE || curMode.curScr == FOCUS)
+                    {
+                        stepperOff();
+                    }
                     break;
 
                 case VIEW:
@@ -285,12 +292,16 @@ void setCommand(int button)
                     {
                         curMode.mode = RUN;
                         curMode.curScr = RUNNING;
-                        _stepperOn();
+                        stepperOn();
                     }
                     else
                     {
                         curMode.mode = EDIT;
                         lcd.blink();
+                        if (curMode.curScr == MOVE_CARRIAGE || curMode.curScr == FOCUS)
+                        {
+                            stepperOn();
+                        }
                     }
                     break;
 
@@ -332,10 +343,10 @@ bool wakeUp()
 
 void endProcess(){
     nowMillisAbort = 0;
-    curMode.curScr = END;
     _ending();
-    _returnCarriagePosition();
-    _stepperOff();
+    returnCarriagePosition();
+    stepperOff();
+    curMode.curScr = END;
     Serial.println("curMode.curScr = END");
 }
 
@@ -420,18 +431,84 @@ void refreshScreen()
 
 void doWork()
 {
-    delay(500);
-    _takePhoto();
-    Serial.println("Foto tomada!");
-    Serial.print("Moviendo ");
-    if (!_moveCarriage(FRONT)){
+    takePhoto();
+
+    if (!moveCarriage(FRONT)){
         curMode.curScr = EOC_ERROR;
         curMode.mode = ERROR;
     }
-    //Serial.print(stepsByDistance);
-    //Serial.println(" pasos...");
-    //delay(200);
-    //stepper.step(stepsByDistance);
+}
+
+void incParamValue()
+{
+    switch (curMode.curScr)
+    {
+        case CONFIG_NUM_PHOTOS:
+            if (pValues.nPhotos < pValues.nPhotosMax)
+            {
+                pValues.nPhotos = pValues.nPhotos + pValues.nPhotosInc;
+                pValues.nPhotosCounter = pValues.nPhotos;
+            }
+            break;
+        case CONFIG_DISTANCE:
+            if (pValues.distance < pValues.distanceMax)
+            {
+                pValues.distance = pValues.distance + pValues.distanceInc;
+            }
+            break;
+        case CONFIG_INTERVAL:
+            if (pValues.interval < pValues.intervalMax)
+                pValues.interval = pValues.interval + pValues.intervalInc;
+            break;
+        case CONFIG_STEP_RESOL:
+            if (pValues.stepResol < pValues.stepResolMax)
+                pValues.stepResol = pValues.stepResol * pValues.stepResolInc; // 1, 2, 4, 8, 16, 32
+            break;
+        case MOVE_CARRIAGE:
+            moveCarriage(FRONT);
+            break;
+        case FOCUS:
+            moveCarriage(FRONT);
+            break;
+        case FACTORY_RESET:
+            ParamValues pValues2;
+            pValues = pValues2;
+            break;
+    }
+}
+
+void decParamValue()
+{
+    switch (curMode.curScr)
+    {
+        case CONFIG_NUM_PHOTOS:
+            if (pValues.nPhotos > pValues.nPhotosMin)
+            {
+                pValues.nPhotos = pValues.nPhotos - pValues.nPhotosInc;
+                pValues.nPhotosCounter = pValues.nPhotos;
+            }
+            break;
+        case CONFIG_DISTANCE:
+            if (pValues.distance > pValues.distanceMin)
+            {
+                pValues.distance = pValues.distance - pValues.distanceInc;
+            }
+            break;
+        case CONFIG_INTERVAL:
+            if (pValues.interval > pValues.intervalMin)
+                pValues.interval = pValues.interval - pValues.intervalInc;
+            break;
+        case CONFIG_STEP_RESOL:
+            if (pValues.stepResol > pValues.stepResolMin)
+                pValues.stepResol = pValues.stepResol / pValues.stepResolInc;
+            break;
+        case MOVE_CARRIAGE:
+            moveCarriage(BACK);
+            break;
+        case FOCUS:
+            moveCarriage(BACK);
+            break;
+    }
 }
 
 void loadParamValues()
@@ -444,7 +521,6 @@ void loadParamValues()
     }
     if (_EEPROMReadInt(pValues.distanceDirMem) != 0){
         pValues.distance = _EEPROMReadInt(pValues.distanceDirMem);
-        updateStepDistance();
         Serial.print("Cargado de EPROM distance: ");
         Serial.println(pValues.distance);
     }
@@ -463,7 +539,6 @@ void loadParamValues()
 
 void saveParamValues()
 {
-
     switch (curMode.curScr)
     {
         case CONFIG_NUM_PHOTOS:
@@ -487,20 +562,84 @@ void saveParamValues()
         }
 }
 
-float updateStepDistance(){
-    //stepsByDistance = (int)(((float) pValues.distanceMax / STEPS) * (float)pValues.distance);
-    Serial.print("Actualizados pasos por iteracion: ");
-    //Serial.println(stepsByDistance);
-}
-
-void _takePhoto(){
+void takePhoto(){
     digitalWrite(PIN_SHUTTER, HIGH);
-    Serial.println("Pin shutter ON");
     delay(400);
     digitalWrite(PIN_SHUTTER, LOW);
-    Serial.println("Pin shutter Off");
+    Serial.println("Foto tomada!");
 }
 
+// Devuelve false en el caso de que esté activado el final de carril hacia el que avanza
+bool moveCarriage(Direction dir)
+{
+    // Comprobar sentido y finales de carrera
+    if (dir == FRONT)
+    {
+        if (digitalRead(PIN_RC_FRONT) == HIGH)
+        {
+            digitalWrite(PIN_DIR, HIGH);
+            Serial.println("Moviendo hacia delante");
+        }
+        else
+        {
+            Serial.println("Imposible mover: final de carrera (FRONT)");
+            return false;
+        }
+    }
+    else
+    {
+        if (digitalRead(PIN_RC_BACK) == HIGH)
+        {
+            digitalWrite(PIN_DIR, LOW);
+            Serial.println("Moviendo hacia atrás");
+        }
+        else
+        {
+            Serial.println("Imposible mover: final de carrera (BACK)");
+            return false;
+        }
+    }
+
+    // Establecer velocidad
+    switch (curMode.curScr)
+    {
+    case MOVE_CARRIAGE:
+        _setMinPrecision();
+        break;
+    case FOCUS:
+        _setMaxPrecision();
+        break;
+    case RUNNING:
+        _setUserDefinedPrecision();
+        break;
+    }
+
+    digitalWrite(PIN_STEP, HIGH);
+    delay(10);
+    digitalWrite(PIN_STEP, LOW);
+    delay(10);
+
+    return true;
+}
+
+void returnCarriagePosition()
+{
+    while (pValues.nPhotosCounter++ < pValues.nPhotos)
+    {
+        moveCarriage(BACK);
+    }
+}
+
+void stepperOff()
+{
+    digitalWrite(PIN_EN, HIGH);
+    Serial.println("Motor desactivado!");
+}
+void stepperOn()
+{
+    digitalWrite(PIN_EN, LOW);
+    Serial.println("Motor activado!");
+}
 
 void _start()
 {
@@ -610,7 +749,7 @@ void _configStepResol()
         lcd.setCursor(0, 1);
         lcd.print("Valor:          ");
     }
-    _LCDprintValue(pValues.stepResol);
+    _LCDprintValue(((pValues.stepResol != 1) ? "1/" : "  ") + String(pValues.stepResol));
 }
 
 void _configDistCarriage()
@@ -634,7 +773,7 @@ void _factoryReset()
 {
     lcd.clear();
     lcd.setCursor(0, 0);
-    lcd.print("Restablecer los");
+    lcd.print("Restablecer");
     lcd.setCursor(0, 1);
     if (curMode.mode == VIEW)
     {
@@ -655,147 +794,12 @@ void _LCDprintValue(unsigned int value)
     lcd.print(value);
 }
 
-void _incParamValue()
+void _LCDprintValue(String value)
 {
-    switch (curMode.curScr)
-    {
-        case CONFIG_NUM_PHOTOS:
-            if (pValues.nPhotos < pValues.nPhotosMax) {
-                pValues.nPhotos = pValues.nPhotos + pValues.nPhotosInc;
-                pValues.nPhotosCounter = pValues.nPhotos;
-            }
-            break;
-        case CONFIG_DISTANCE:
-            if (pValues.distance < pValues.distanceMax){
-                pValues.distance = pValues.distance + pValues.distanceInc;
-                updateStepDistance();
-            }
-            break;
-        case CONFIG_INTERVAL:
-            if (pValues.interval < pValues.intervalMax)
-                pValues.interval = pValues.interval + pValues.intervalInc;
-            break;
-        case CONFIG_STEP_RESOL:
-            if (pValues.stepResol < pValues.stepResolMax)
-                pValues.stepResol = pValues.stepResol * pValues.stepResolInc; // 1, 2, 4, 8, 16, 32
-            break;
-        case MOVE_CARRIAGE:
-            _moveCarriage(FRONT);
-            break;
-        case FOCUS:
-            _moveCarriage(FRONT);
-            break;
-        case FACTORY_RESET:
-            ParamValues pValues2;
-            pValues = pValues2;
-            break;
-        }
-}
-
-void _decParamValue()
-{
-    switch (curMode.curScr)
-    {
-        case CONFIG_NUM_PHOTOS:
-            if (pValues.nPhotos > pValues.nPhotosMin){
-                pValues.nPhotos = pValues.nPhotos - pValues.nPhotosInc;
-                pValues.nPhotosCounter = pValues.nPhotos;
-            }
-            break;
-        case CONFIG_DISTANCE:
-            if (pValues.distance > pValues.distanceMin){
-                pValues.distance = pValues.distance - pValues.distanceInc;
-                updateStepDistance();
-            }
-            break;
-        case CONFIG_INTERVAL:
-            if (pValues.interval > pValues.intervalMin)
-                pValues.interval = pValues.interval - pValues.intervalInc;
-            break;
-        case CONFIG_STEP_RESOL:
-            if (pValues.stepResol > pValues.stepResolMin)
-                pValues.stepResol = pValues.stepResol / pValues.stepResolInc;
-            break;
-        case MOVE_CARRIAGE:
-            _moveCarriage(BACK);
-            break;
-        case FOCUS:
-            _moveCarriage(BACK);
-            break;
-    }
-}
-
-// Devuelve false en el caso de que esté activado el final de carril hacia el que avanza
-bool _moveCarriage(Direction dir)
-{
-    // Comprobar sentido y finales de carrera
-    if (dir == FRONT)
-    {
-        if (digitalRead(PIN_RC_FRONT) == HIGH)
-        {
-            digitalWrite(PIN_DIR, HIGH);
-            Serial.println("Moviendo hacia delante");
-        }
-        else
-        {
-            Serial.println("Imposible mover: final de carrera (FRONT)");
-            return false;
-        }
-    }
-    else
-    {
-        if (digitalRead(PIN_RC_BACK) == HIGH)
-        {
-            digitalWrite(PIN_DIR, LOW);
-            Serial.println("Moviendo hacia atrás");
-        }
-        else
-        {
-            Serial.println("Imposible mover: final de carrera (BACK)");
-            return false;
-        }
-    }
-
-    // Establecer velocidad
-    switch (curMode.curScr)
-    {
-        case MOVE_CARRIAGE:
-            _setMinPrecision();
-            break;
-        case FOCUS:
-            _setMaxPrecision();
-            break;
-        case RUNNING:
-            _setUserDefinedPrecision();
-            break;    
-    }
-
-    digitalWrite(PIN_STEP, HIGH);
-    delay(10);
-    digitalWrite(PIN_STEP, LOW);
-    delay(10);
-
-    return true;
-}
-
-void _returnCarriagePosition()
-{
-    // sentido contraria
-    digitalWrite(PIN_DIR, LOW);
-    // Máxima velocidad
-    // Retrocedemos en pasos, para ello hay que convertir a pasos completos: cada foto ha movido 1/stepResolInc de paso
-    int numPasos = pValues.nPhotosCounter / pValues.stepResolInc;
-    _setMinPrecision(); // modo paso completo
-
-    while (pValues.nPhotosCounter++ < numPasos)
-    {
-        digitalWrite(PIN_STEP, HIGH);
-        delay(10);
-        digitalWrite(PIN_STEP, LOW);
-        delay(10);
-
-        //stepper.step(-stepsByDistance);
-    }
+    lcd.setCursor(LCD_COLS - value.length() - 2, 1);
+    lcd.print(" ");
+    lcd.setCursor(LCD_COLS - value.length() - 1, 1);
+    lcd.print(value);
 }
 
 void _setMaxPrecision()
@@ -846,22 +850,6 @@ void _setUserDefinedPrecision()
     }
 }
 
-void _stepperOff()
-{
-/*  digitalWrite(12, LOW);
-    digitalWrite(9, LOW);
-    digitalWrite(10, LOW);
-    digitalWrite(11, LOW);
- */
-}
-void _stepperOn()
-{
-/*  digitalWrite(12, HIGH);
-    digitalWrite(9, HIGH);
-    digitalWrite(10, HIGH);
-    digitalWrite(11, HIGH);
- */
-}
 
 void _EEPROMClear(){
     for (int i = 0 ; i < EEPROM.length() ; i++) {
