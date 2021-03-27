@@ -120,14 +120,17 @@ struct ParamValues
     int stepResolDirMem = 7;
 };
 
-const unsigned long SCR_CANCEL_TIMEOUT = 3000; // 3s
-const unsigned long SCR_TIMEOUT = 30000;       // milisegundos inactivo
+const unsigned long STEPPER_TIMEOUT = 500;    // milisegundos sin desplazar el carro
+const unsigned long PRC_CANCEL_TIMEOUT = 3000; // milisegundos sin confirmar cancelación
+const unsigned long SCR_TIMEOUT = 30000;       // milisegundos inactiva la pantalla
 unsigned long nowMillis = 0;                   // guardar tiempo del evento (intervalo entre disparos)
 unsigned long nowMillisAbort = 0;              // guardar tiempo pregunta abortar proceso
 unsigned long nowMillisInactive = 0;           // tiempo desde la última vez que se pulsó un botón
+unsigned long nowMillisStepperInactive = 0;    // tiempo desde la última vez que estuvo activo el motor
 ParamValues pValues;
 MenuMode curMode;
 uint8_t backLightStatus = HIGH;
+int pushButton = NO_PUSH;
 
 /**
  *  Arduino setup() method 
@@ -141,13 +144,19 @@ void setup()
     lcd.init();
     lcd.backlight();
 
-    // Declaracion de pintes de los Pulsadores
+    // Teclado
     pinMode(PUSH_LEFT, INPUT);      // Tecla Izq.
     pinMode(PUSH_DOWN, INPUT);      // Tecla Enter
     pinMode(PUSH_RIGHT, INPUT);     // Tecla Dcha.
+
+    // Final de carrera del carril
     pinMode(PIN_RC_FRONT, INPUT);   // Final carrera frontal
     pinMode(PIN_RC_BACK, INPUT);    // Final carrera trasero
+
+    // Cámara 
     pinMode(PIN_SHUTTER, OUTPUT);   // Disparador cámara
+
+    // Driver DRV8825
     pinMode(PIN_M0, OUTPUT);        // Pin de configuración de micropaso
     pinMode(PIN_M1, OUTPUT);        // Pin de configuración de micropaso
     pinMode(PIN_M2, OUTPUT);        // Pin de configuración de micropaso
@@ -156,7 +165,7 @@ void setup()
     pinMode(PIN_STEP, OUTPUT);      // Motor paso a paso - Pasos
 
     //lcd.createChar(0, micra);
-    startup();
+    startApp();
 }
 
 /**
@@ -164,7 +173,7 @@ void setup()
  */
 void loop()
 {
-    int pushButton = readButtons();
+    pushButton = readButtons();
     if (pushButton != NO_PUSH)
     {
         // Primera pulsación es pasar a la actividad (nada más)
@@ -175,7 +184,7 @@ void loop()
         delayBySrc(pushButton);
     }
 
-    checkScrTimeout();
+    checkTimeouts();
 
     // En modo trabajo, y no está detenido
     if (curMode.mode == RUN && curMode.curScr != END)
@@ -199,7 +208,7 @@ void loop()
 }
 
 // Inicio de la aplicación
-void startup(){
+void startApp(){
     Serial.println("Inicio de la aplicación");
     stepperOff();
     loadParamValues();
@@ -292,16 +301,16 @@ void setCommand(int button)
                     {
                         curMode.mode = RUN;
                         curMode.curScr = RUNNING;
-                        stepperOn();
+                        //stepperOn();
                     }
                     else
                     {
                         curMode.mode = EDIT;
                         lcd.blink();
-                        if (curMode.curScr == MOVE_CARRIAGE || curMode.curScr == FOCUS)
+                        /*if (curMode.curScr == MOVE_CARRIAGE || curMode.curScr == FOCUS)
                         {
                             stepperOn();
-                        }
+                        }*/
                     }
                     break;
 
@@ -334,7 +343,7 @@ bool wakeUp()
     nowMillisInactive = millis();      // ocurrencia última pulsación
     if (backLightStatus == LOW){
         backLightStatus = HIGH;
-        Serial.println("Despertando...");
+        Serial.println("Retroiluminación del display activada");
         lcd.backlight();
         return true;
     }
@@ -351,14 +360,14 @@ void endProcess(){
 }
 
 
-void checkScrTimeout()
+void checkTimeouts()
 {
     unsigned long ms = millis();
 
     // Controlar inactividad para atenuar pantalla
     if ((nowMillisInactive != 0) && (ms - nowMillisInactive > SCR_TIMEOUT))
     {
-        Serial.println("Atenuando...");
+        Serial.println("Retroiluminación del display desactivada");
         Serial.println(ms);
         Serial.println(nowMillisInactive);
         backLightStatus = LOW;
@@ -367,11 +376,19 @@ void checkScrTimeout()
     }
 
     // Tiempo agotado de espera de respuesta - pregunta cancelar proceso
-    if ((nowMillisAbort != 0) && (ms - nowMillisAbort > SCR_CANCEL_TIMEOUT)){
-        Serial.println("abort cancelado, volver a pantalla de ejecución...");
+    if ((nowMillisAbort != 0) && (ms - nowMillisAbort > PRC_CANCEL_TIMEOUT)){
+        Serial.println("Cancelado abortar el proceso, sigue la ejecución");
         curMode.curScr = RUNNING;
         refreshScreen();
         nowMillisAbort = 0;
+    }
+
+    // Desactivar el motor pasado un tiempo en modo manual
+    if ((curMode.mode == EDIT) && (nowMillisStepperInactive != 0) && (ms - nowMillisStepperInactive > STEPPER_TIMEOUT))
+    {
+        Serial.println("Ahorro de energía, desactivando motor...");
+        stepperOff();
+        nowMillisStepperInactive = 0;
     }
 }
 
@@ -383,6 +400,7 @@ int readButtons()
         return PUSH_DOWN;
     if (digitalRead(PUSH_RIGHT) == HIGH)
         return PUSH_RIGHT;
+    //Serial.println(millis());
     return NO_PUSH;
 }
 
@@ -465,10 +483,9 @@ void incParamValue()
                 pValues.stepResol = pValues.stepResol * pValues.stepResolInc; // 1, 2, 4, 8, 16, 32
             break;
         case MOVE_CARRIAGE:
-            moveCarriage(FRONT);
-            break;
         case FOCUS:
             moveCarriage(FRONT);
+            nowMillisStepperInactive = millis(); // Registrar tiempo del último movimiento (ahorro de energía motor)
             break;
         case FACTORY_RESET:
             ParamValues pValues2;
@@ -503,10 +520,9 @@ void decParamValue()
                 pValues.stepResol = pValues.stepResol / pValues.stepResolInc;
             break;
         case MOVE_CARRIAGE:
-            moveCarriage(BACK);
-            break;
         case FOCUS:
             moveCarriage(BACK);
+            nowMillisStepperInactive = millis(); // Registrar tiempo del último movimiento (ahorro de energía motor)
             break;
     }
 }
@@ -569,57 +585,56 @@ void takePhoto(){
     Serial.println("Foto tomada!");
 }
 
+bool canMoveCarriage(Direction dir)
+{
+    return (dir == FRONT && digitalRead(PIN_RC_FRONT) == HIGH) 
+            || (dir == BACK && digitalRead(PIN_RC_BACK) == HIGH);
+}
+
 // Devuelve false en el caso de que esté activado el final de carril hacia el que avanza
 bool moveCarriage(Direction dir)
 {
-    // Comprobar sentido y finales de carrera
-    if (dir == FRONT)
-    {
-        if (digitalRead(PIN_RC_FRONT) == HIGH)
-        {
-            digitalWrite(PIN_DIR, HIGH);
-            Serial.println("Moviendo hacia delante");
-        }
-        else
-        {
-            Serial.println("Imposible mover: final de carrera (FRONT)");
-            return false;
-        }
-    }
-    else
-    {
-        if (digitalRead(PIN_RC_BACK) == HIGH)
-        {
-            digitalWrite(PIN_DIR, LOW);
-            Serial.println("Moviendo hacia atrás");
-        }
-        else
-        {
-            Serial.println("Imposible mover: final de carrera (BACK)");
-            return false;
-        }
-    }
+    bool canMove = true;
 
-    // Establecer velocidad
+    // Establecer sentido
+    digitalWrite(PIN_DIR, (dir == FRONT) ? HIGH : LOW);
+
+    // Establecer velocidad y precisión
+    int speed = 1;
     switch (curMode.curScr)
     {
-    case MOVE_CARRIAGE:
-        _setMinPrecision();
-        break;
-    case FOCUS:
-        _setMaxPrecision();
-        break;
-    case RUNNING:
-        _setUserDefinedPrecision();
-        break;
+        case MOVE_CARRIAGE:
+            speed = 100;
+            _setMinPrecision();
+            break;
+        case FOCUS:
+            _setMaxPrecision();
+            break;
+        case RUNNING:
+            _setUserDefinedPrecision();
+            break;
     }
 
-    digitalWrite(PIN_STEP, HIGH);
-    delay(10);
-    digitalWrite(PIN_STEP, LOW);
-    delay(10);
-
-    return true;
+    // realizar movimiento
+    for (int i = 0; i < speed; i++)
+    {
+        if(canMoveCarriage(dir))
+        {
+            stepperOn();
+            digitalWrite(PIN_STEP, HIGH);
+            delayMicroseconds(900);
+            digitalWrite(PIN_STEP, LOW);
+            delayMicroseconds(900);
+        }
+        else 
+        {
+            Serial.println("Imposible mover: final de carrera");
+            stepperOff();
+            canMove = false;
+            break;
+        }
+    }
+    return canMove;
 }
 
 void returnCarriagePosition()
@@ -632,13 +647,18 @@ void returnCarriagePosition()
 
 void stepperOff()
 {
-    digitalWrite(PIN_EN, HIGH);
-    Serial.println("Motor desactivado!");
+    if (digitalRead(PIN_EN) == LOW)
+    {
+        digitalWrite(PIN_EN, HIGH);
+        Serial.println("Motor desactivado!");
+    }
 }
 void stepperOn()
 {
-    digitalWrite(PIN_EN, LOW);
-    Serial.println("Motor activado!");
+    if (digitalRead(PIN_EN) == HIGH){
+        digitalWrite(PIN_EN, LOW);
+        Serial.println("Motor activado!");
+    }
 }
 
 void _start()
@@ -675,11 +695,14 @@ void _end()
 
 void _ending()
 {
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Finalizando");
-    lcd.setCursor(0, 1);
-    lcd.print("Espere ...");
+    if (curMode.mode == RUN)
+    {
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print("Finalizando");
+        lcd.setCursor(0, 1);
+        lcd.print("Espere ...");
+    }
 }
 
 void _Error001()
@@ -693,9 +716,12 @@ void _Error001()
 
 void _abort()
 {
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print(" - Detener? -");
+    if (curMode.mode == RUN)
+    {
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print(" - Detener? -");
+    }
 }
 
 void _configNumPhotos()
@@ -754,36 +780,41 @@ void _configStepResol()
 
 void _configDistCarriage()
 {
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Desplazamiento");
-    lcd.setCursor(0, 1);
-    lcd.print("Modo manual");
+    if (curMode.mode == VIEW)
+    {
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print("Desplazamiento");
+        lcd.setCursor(0, 1);
+        lcd.print("Modo manual");
+    }
 }
 void _configFocus()
 {
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Enfoque");
-    lcd.setCursor(0, 1);
-    lcd.print("Modo manual");
+    if (curMode.mode == VIEW)
+    {
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print("Enfoque");
+        lcd.setCursor(0, 1);
+        lcd.print("Modo manual");
+    }
 }
 
 void _factoryReset()
 {
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Restablecer");
-    lcd.setCursor(0, 1);
     if (curMode.mode == VIEW)
     {
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print("Restablecer");
+        lcd.setCursor(0, 1);
         lcd.print("valores");
     }
     else
     {
         lcd.print("    Confirmar ->");
-    }
-    
+    }    
 }
 
 void _LCDprintValue(unsigned int value)
