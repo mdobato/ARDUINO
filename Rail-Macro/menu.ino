@@ -1,21 +1,13 @@
 
 /*
-    Configuración driver microstepper del motor:
-
-            DRV8825	    M0	    M1	    M2
-            -------------------------------
-            Full step	Low	    Low	    Low
-            1/2  step	High	Low	    Low
-            1/4  step	Low	    High	Low
-            1/8  step	High	High	Low
-            1/16 step	Low	    Low	    High
-            1/32 step	High	Low	    High
-            1/32 step	Low	    High	High
-            1/32 step	High	High	High
-
+    ©2021 - Macrobox T
+    Autor: Miguel Moreno Dobato
+    Versión: 1.000.0
+    Descripción: implementación de software para Macrobox T
+    
+    <Macrobox_T> Controlador-carril para foto macrografía y micrografía </Macrobox_T>
 */
 
-// include the library code:
 #include <LiquidCrystal_I2C.h>
 #include <Wire.h>
 #include <EEPROM.h>
@@ -38,7 +30,6 @@
 #define PIN_RC_FRONT 12
 #define PIN_RC_BACK 3
 
-// initialize the library with the numbers of the interface pins
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 
 // Carácter de pantalla "Micra"
@@ -155,16 +146,16 @@ const Sensor_type sensors[4] = {
     {"3/4", 0.015f}};
 const char *NF[] = {"1.0", "1.4", "2", "2.8", "4", "5.6", "8", "11", "16", "22"};
 
-const uint16_t STEPPER_TIMEOUT = 500;     // milisegundos sin desplazar el carro
-const uint16_t PRC_CANCEL_TIMEOUT = 3000; // milisegundos sin confirmar cancelación
-const uint16_t SCR_TIMEOUT = 30000;       // milisegundos inactiva la pantalla
-const uint16_t KEYDOWN_TIMEOUT = 400;     // milisegundos de pulsado continuo de la tecla
-unsigned long nowMillis = 0;                   // guardar tiempo del evento (intervalo entre disparos)
-unsigned long nowMillisAbort = 0;              // guardar tiempo pregunta abortar proceso
-unsigned long nowMillisInactive = 0;           // tiempo desde la última vez que se pulsó un botón
-unsigned long nowMillisStepperInactive = 0;    // tiempo desde la última vez que estuvo activo el motor
-unsigned long nowMillisKeydownInactive = 0;    // tiempo desde la última vez que se pulsó una tecla
-uint8_t decDelayKeydown = 1;                   // Decremento del delay de la pulsación de tecla
+const uint16_t STEPPER_TIMEOUT = 500;           // milisegundos sin desplazar el carro
+const uint16_t PRC_CANCEL_TIMEOUT = 3000;       // milisegundos sin confirmar cancelación
+const uint16_t SCR_TIMEOUT = 30000;             // milisegundos inactiva la pantalla
+const uint16_t KEYDOWN_TIMEOUT = 400;           // milisegundos de pulsado continuo de la tecla
+unsigned long nowMillis = 0;                    // guardar tiempo del evento (intervalo entre disparos)
+unsigned long nowMillisAbort = 0;               // guardar tiempo pregunta abortar proceso
+unsigned long nowMillisInactive = 0;            // tiempo desde la última vez que se pulsó un botón
+unsigned long nowMillisStepperInactive = 0;     // tiempo desde la última vez que estuvo activo el motor
+unsigned long nowMillisKeydownInactive = 0;     // tiempo desde la última vez que se pulsó una tecla
+uint8_t decDelayKeydown = 1;                    // Decremento del delay de la pulsación de tecla
 
 ParamValues pValues;
 MenuMode curMode;
@@ -931,7 +922,7 @@ void _start()
 {
     lcd.clear();
     lcd.setCursor(0, 0);
-    lcd.print(F("Blackbox M v1"));
+    lcd.print(F("Macrobox T v1"));
     lcd.setCursor(0, 1);
     lcd.print(F("  - Empezar -"));
 }
@@ -1113,7 +1104,7 @@ void _configMagnification()
         lcd.setCursor(0, 1);
         lcd.print(F("Valor:"));
     }
-    String decimalMagnification = "  " + String(double(pValues.magnification / 10.0), 1) + "X";
+    String decimalMagnification = "  " + String(double(pValues.magnification / 10.0), 1) + "x";
     decimalMagnification.replace('.', ',');
     _LCDprintValue(decimalMagnification);
 }
