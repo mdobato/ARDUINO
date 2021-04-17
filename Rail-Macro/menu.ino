@@ -2,8 +2,8 @@
 /*
     ©2021 - Macrobox T
     Autor: Miguel Moreno Dobato
-    Versión: 1.000.0
-    Descripción: implementación de software para Macrobox T
+    Versión: 1
+    Descripción: implementación de software para Macrobox T (Tiny)
     
     <Macrobox_T> Controlador-carril para foto macrografía y micrografía </Macrobox_T>
 */
@@ -12,12 +12,14 @@
 #include <Wire.h>
 #include <EEPROM.h>
 
+#define COMPILATION_VERSION "1.0.0" // Major Version . Minor Version . Build version
+
 #define LCD_COLS 16
 #define LCD_ROWS 2
-#define MICRON_IN_STEP 40       // micras X paso (200 pasos = 8mm)
+#define MICRON_IN_STEP 40 // micras X paso (200 pasos = 8mm)
 #define DELAY_SHUTTER 400
-#define DELAY_STEPPER 900
-#define DOF_SAFE_REDUCTION 70   // reducción por seguridad al cálculo del DoF real
+#define DELAY_STEPPER 700
+#define DOF_SAFE_REDUCTION 75 // reducción por seguridad al cálculo del DoF real
 #define EMPTY_EPROM 255
 
 // PINES
@@ -52,7 +54,7 @@ enum Button : int8_t
     PUSH_RIGHT = A0
 };
 
-enum Screen : uint8_t
+enum ScreenView : uint8_t
 {
     MIN = 0,
     START = 1,
@@ -66,7 +68,8 @@ enum Screen : uint8_t
     MOVE_CARRIAGE = 9,
     FOCUS = 10,
     FACTORY_RESET = 11,
-    MAX = 12,
+    VERSION = 12,
+    MAX = 13,
 
     RUNNING = 101,
     ABORT = 102,
@@ -92,7 +95,7 @@ enum Direction : uint8_t
 struct MenuMode
 {
     ScreenMode mode;
-    Screen curScr;
+    ScreenView curScr;
 };
 
 struct ParamValues
@@ -148,27 +151,24 @@ const Sensor_type sensors[4] = {
     {"3/4", 0.015f}};
 const char *NF[] = {"1.0", "1.4", "2", "2.8", "4", "5.6", "8", "11", "16", "22"};
 
-const uint16_t STEPPER_TIMEOUT = 500;           // milisegundos sin desplazar el carro
-const uint16_t PRC_CANCEL_TIMEOUT = 3000;       // milisegundos sin confirmar cancelación
-const uint16_t SCR_TIMEOUT = 30000;             // milisegundos inactiva la pantalla
-const uint16_t KEYDOWN_TIMEOUT = 400;           // milisegundos de pulsado continuo de la tecla
-unsigned long nowMillis = 0;                    // guardar tiempo del evento (intervalo entre disparos)
-unsigned long nowMillisAbort = 0;               // guardar tiempo pregunta abortar proceso
-unsigned long nowMillisInactive = 0;            // tiempo desde la última vez que se pulsó un botón
-unsigned long nowMillisStepperInactive = 0;     // tiempo desde la última vez que estuvo activo el motor
-unsigned long nowMillisKeydownInactive = 0;     // tiempo desde la última vez que se pulsó una tecla
-uint8_t decDelayKeydown = 1;                    // Decremento del delay de la pulsación de tecla
+const uint16_t STEPPER_TIMEOUT = 500;       // milisegundos sin desplazar el carro
+const uint16_t PRC_CANCEL_TIMEOUT = 3000;   // milisegundos sin confirmar cancelación
+const uint16_t SCR_TIMEOUT = 30000;         // milisegundos inactiva la pantalla
+const uint16_t KEYDOWN_TIMEOUT = 400;       // milisegundos de pulsado continuo de la tecla
+unsigned long nowMillis = 0;                // guardar tiempo del evento (intervalo entre disparos)
+unsigned long nowMillisAbort = 0;           // guardar tiempo pregunta abortar proceso
+unsigned long nowMillisInactive = 0;        // tiempo desde la última vez que se pulsó un botón
+unsigned long nowMillisStepperInactive = 0; // tiempo desde la última vez que estuvo activo el motor
+unsigned long nowMillisKeydownInactive = 0; // tiempo desde la última vez que se pulsó una tecla
+uint8_t decDelayKeydown = 1;                // Decremento del delay de la pulsación de tecla
 
+bool moveCarriage(Direction dir, uint16_t speed = 1u); // func. prototipo - default parameter speed
 ParamValues pValues;
 MenuMode curMode;
 uint8_t backLightStatus = HIGH;
 Button pushButton = NO_PUSH;
 bool prePhoto = true;
-
-uint16_t stepSpeed;  // Pasos enteros
-bool microStepInSession[] = {false, false, false, false, false}; // Pasos decimales (microstepping) 1/2, 1/4, 1/8, 1/16, 1/32
-
-bool moveCarriage(Direction dir, uint16_t speed = 1u); // func. prototipo - default parameter speed
+uint16_t movSpeed;
 
 /**
  *  Arduino setup() method 
@@ -254,33 +254,33 @@ void delayBySrc(Button pushButton)
 {
     switch (curMode.curScr)
     {
-        case START:
-        case RUNNING:
-        case ABORT:
-        case END:
-        case CONFIG_NUM_PHOTOS:
-        case CONFIG_DISTANCE:
-        case CONFIG_INTERVAL:
-        case CONFIG_NF:
-        case CONFIG_SENSOR_SIZE:
-        case CONFIG_MAGNIFICATION:
-        case CONFIG_MIRROR_LOCK_UP:
-        case EOC_ERROR:
-        case CARRIAGE_ERROR:
-        case FACTORY_RESET:
-            delayByContinuousKeydown();
-            break;
+    case START:
+    case RUNNING:
+    case ABORT:
+    case END:
+    case CONFIG_NUM_PHOTOS:
+    case CONFIG_DISTANCE:
+    case CONFIG_INTERVAL:
+    case CONFIG_NF:
+    case CONFIG_SENSOR_SIZE:
+    case CONFIG_MAGNIFICATION:
+    case CONFIG_MIRROR_LOCK_UP:
+    case EOC_ERROR:
+    case CARRIAGE_ERROR:
+    case FACTORY_RESET:
+    case VERSION:
+        delayByContinuousKeydown();
+        break;
 
-        case MOVE_CARRIAGE:
-        case FOCUS:
-            if (curMode.mode != EDIT || (curMode.mode == EDIT && pushButton == PUSH_DOWN))
-            {
-                delay(300);
-            }
-            break;
+    case MOVE_CARRIAGE:
+    case FOCUS:
+        if (curMode.mode != EDIT || (curMode.mode == EDIT && pushButton == PUSH_DOWN))
+        {
+            delay(300);
         }
+        break;
+    }
 }
-
 
 void setCommand(Button button)
 {
@@ -323,69 +323,71 @@ void setCommand(Button button)
     case PUSH_DOWN:
         switch (curMode.mode)
         {
-            case ERROR:
-                curMode.mode = RUN;
-                curMode.curScr == ABORT;
+        case ERROR:
+            curMode.mode = RUN;
+            curMode.curScr == ABORT;
+            endProcess();
+            break;
+
+        case EDIT:
+            curMode.mode = VIEW;
+            lcd.noBlink();
+            saveParamValues();
+            if (curMode.curScr == MOVE_CARRIAGE || curMode.curScr == FOCUS)
+            {
+                stepperOff();
+            }
+            break;
+
+        case VIEW:
+            if (curMode.curScr == START)
+            {
+                if (hasCarriageError())
+                {
+                    curMode.mode = ERROR;
+                    curMode.curScr = CARRIAGE_ERROR;
+                }
+                else
+                {
+                    curMode.mode = RUN;
+                    curMode.curScr = RUNNING;
+                    double DoF = _getDoF();
+                    _setMaxPrecission();
+                    setStepsByDoF(DoF);
+                    // Distancia tiene prioridad frente a nº de fotos configuradas
+                    if (pValues.distance != 0)
+                    {
+                        setNumPhotos(DoF);
+                    }
+                }
+            }
+            else if (((curMode.curScr != CONFIG_NUM_PHOTOS) || (curMode.curScr == CONFIG_NUM_PHOTOS && pValues.distance == 0)) // si se ha configurado distancia, no se puede editar número de fotos
+                     && curMode.curScr != VERSION)
+            {
+                curMode.mode = EDIT;
+                lcd.blink();
+            }
+            break;
+
+        case RUN:
+            if (curMode.curScr == RUNNING)
+            {
+                nowMillisAbort = millis();
+                curMode.curScr = ABORT;
+                Serial.println(F("Abortar proceso?"));
+            }
+            else if (curMode.curScr == ABORT)
+            {
                 endProcess();
-                break;
-
-            case EDIT:
+                Serial.println(F("Proceso abortado!"));
+            }
+            else if (curMode.curScr == END)
+            {
+                curMode.curScr = START;
                 curMode.mode = VIEW;
-                lcd.noBlink();
-                saveParamValues();
-                if (curMode.curScr == MOVE_CARRIAGE || curMode.curScr == FOCUS)
-                {
-                    stepperOff();
-                }
-                break;
-
-            case VIEW:
-                if (curMode.curScr == START)
-                {
-                    if (hasCarriageError())
-                    {
-                        curMode.mode = ERROR;
-                        curMode.curScr = CARRIAGE_ERROR;
-                    }
-                    else 
-                    {
-                        curMode.mode = RUN;
-                        curMode.curScr = RUNNING;
-                        double DoF = _getDoF();
-                        setStepsByDoF(DoF);
-                        // Distancia tiene prioridad frente a nº de fotos configuradas
-                        if (pValues.distance != 0)
-                        {
-                            setNumPhotos(DoF);
-                        }
-                    }
-                }
-                else if ((curMode.curScr != CONFIG_NUM_PHOTOS) || (curMode.curScr == CONFIG_NUM_PHOTOS && pValues.distance == 0)) // si se ha configurado distancia, no se puede editar número de fotos
-                {
-                    curMode.mode = EDIT;
-                    lcd.blink();
-                }
-                break;
-
-            case RUN:
-                if (curMode.curScr == RUNNING)
-                {
-                    nowMillisAbort = millis();
-                    curMode.curScr = ABORT;
-                    Serial.println(F("Abortar proceso?"));
-                }
-                else if (curMode.curScr == ABORT)
-                {
-                    endProcess();
-                    Serial.println(F("Proceso abortado!"));
-                }
-                else if (curMode.curScr == END)
-                {
-                    curMode.curScr = START;
-                    curMode.mode = VIEW;
-                    pValues.nPhotosCounter = pValues.nPhotos;
-                }
-                break;
+                pValues.nPhotosCounter = pValues.nPhotos;
+            }
+            break;
         }
         break;
     }
@@ -394,7 +396,7 @@ void setCommand(Button button)
 // Inicio de la aplicación
 void startApp()
 {
-    //Serial.println("Inicio de la aplicación");
+    Serial.println(F("Inicio de la aplicación"));
     stepperOff();
     loadParamValues();
     wakeUp();
@@ -403,7 +405,7 @@ void startApp()
     refreshScreen();
 }
 
-// 
+//
 bool wakeUp()
 {
     nowMillisInactive = millis(); // ocurrencia última pulsación
@@ -429,16 +431,16 @@ void endProcess()
 
 void scrMoveLeft()
 {
-    curMode.curScr = (Screen)((uint8_t)curMode.curScr - 1);
+    curMode.curScr = (ScreenView)((uint8_t)curMode.curScr - 1);
     if (curMode.curScr == MIN)
-        curMode.curScr = (Screen)((uint8_t)MAX - 1);
+        curMode.curScr = (ScreenView)((uint8_t)MAX - 1);
 }
 
 void scrMoveRight()
 {
-    curMode.curScr = (Screen)((uint8_t)curMode.curScr + 1);
+    curMode.curScr = (ScreenView)((uint8_t)curMode.curScr + 1);
     if (curMode.curScr == MAX)
-        curMode.curScr = (Screen)((uint8_t)MIN + 1);
+        curMode.curScr = (ScreenView)((uint8_t)MIN + 1);
 }
 
 void checkTimeouts()
@@ -537,6 +539,9 @@ void refreshScreen()
         break;
     case FACTORY_RESET:
         _factoryReset();
+        break;
+    case VERSION:
+        _displayVersion();
         break;
     case EOC_ERROR:
         _Error001();
@@ -689,48 +694,46 @@ void loadParamValues()
     }
     else
     {
-        saveParamValues();  // Primer uso de la EPROM
+        saveParamValues(); // Primer uso de la EPROM
     }
-    
 }
 
 void saveParamValues()
 {
     switch (curMode.curScr)
     {
-        case CONFIG_NUM_PHOTOS:
-            _EEPROMWriteInt(pValues.nPhotosDirMem, pValues.nPhotos);
-            break;
-        case CONFIG_DISTANCE:
-            _EEPROMWriteInt(pValues.distanceDirMem, pValues.distance);
-        case CONFIG_INTERVAL:
-            _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
-            break;
-        case CONFIG_NF:
-            _EEPROMWriteInt(pValues.nfMem, pValues.nf);
-            break;
-        case CONFIG_SENSOR_SIZE:
-            _EEPROMWriteInt(pValues.sensorMem, pValues.sensor);
-            break;
-        case CONFIG_MAGNIFICATION:
-            _EEPROMWriteInt(pValues.magnificationMem, pValues.magnification);
-            break;
-        case CONFIG_MIRROR_LOCK_UP:
-            _EEPROMWriteInt(pValues.MLUMem, pValues.MLU);
-            break;
-        case START:
-        case FACTORY_RESET:
-            _EEPROMWriteInt(pValues.distanceDirMem, pValues.distance);
-            _EEPROMWriteInt(pValues.nPhotosDirMem, pValues.nPhotos);
-            _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
-            _EEPROMWriteInt(pValues.MLUMem, pValues.MLU);
-            _EEPROMWriteInt(pValues.nfMem, pValues.nf);
-            _EEPROMWriteInt(pValues.sensorMem, pValues.sensor);
-            _EEPROMWriteInt(pValues.magnificationMem, pValues.magnification);
-            break;
+    case CONFIG_NUM_PHOTOS:
+        _EEPROMWriteInt(pValues.nPhotosDirMem, pValues.nPhotos);
+        break;
+    case CONFIG_DISTANCE:
+        _EEPROMWriteInt(pValues.distanceDirMem, pValues.distance);
+    case CONFIG_INTERVAL:
+        _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
+        break;
+    case CONFIG_NF:
+        _EEPROMWriteInt(pValues.nfMem, pValues.nf);
+        break;
+    case CONFIG_SENSOR_SIZE:
+        _EEPROMWriteInt(pValues.sensorMem, pValues.sensor);
+        break;
+    case CONFIG_MAGNIFICATION:
+        _EEPROMWriteInt(pValues.magnificationMem, pValues.magnification);
+        break;
+    case CONFIG_MIRROR_LOCK_UP:
+        _EEPROMWriteInt(pValues.MLUMem, pValues.MLU);
+        break;
+    case START:
+    case FACTORY_RESET:
+        _EEPROMWriteInt(pValues.distanceDirMem, pValues.distance);
+        _EEPROMWriteInt(pValues.nPhotosDirMem, pValues.nPhotos);
+        _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
+        _EEPROMWriteInt(pValues.MLUMem, pValues.MLU);
+        _EEPROMWriteInt(pValues.nfMem, pValues.nf);
+        _EEPROMWriteInt(pValues.sensorMem, pValues.sensor);
+        _EEPROMWriteInt(pValues.magnificationMem, pValues.magnification);
+        break;
     }
 }
-
 
 void upMirror()
 {
@@ -770,7 +773,6 @@ void takePhoto()
     Serial.println(F("Foto tomada!"));
 }
 
-
 bool canMoveCarriage(Direction dir)
 {
     return (dir == FRONT && digitalRead(PIN_RC_FRONT) == HIGH) || (dir == BACK && digitalRead(PIN_RC_BACK) == HIGH);
@@ -783,49 +785,56 @@ bool hasCarriageError()
 
 bool moveCarriageOnWorking()
 {
-    // mover pasos enteros
-    if (stepSpeed > 0)
-    {
-        _setPrecission(1);
-        if (!moveCarriage(FRONT, stepSpeed))
-            return false;
-        Serial.print(F("Moviendo paso..., velocidad: ")); Serial.println(stepSpeed);
-    }
-
-    // mover micropasos
-    for (uint8_t i = 0; i < sizeof(microStepInSession); i++)
-    {
-        if (microStepInSession[i])
-        {
-            _setPrecission(pow(2, i + 1));
-            if(!moveCarriage(FRONT, 1u )) return false;
-            Serial.print(F("Moviendo micropaso..."));
-        }
-    }
-
+    if (!moveCarriage(FRONT, movSpeed))
+        return false;
     return true;
 }
 
+// Devuelve el carro a la posición inicial de la sesión
+//  - mueve pasos completos y la fracción resto con micropasos
 void returnCarriagePosition()
 {
-    uint16_t total = pValues.nPhotos - pValues.nPhotosCounter;
-    // mover pasos enteros
-    if (stepSpeed > 0)
-    {
-        // mover pasos enteros
-        _setPrecission(1);
-        moveCarriage(BACK, total * stepSpeed);
-    }
+    // calcular cuántos pasos completos hay que dar
+    uint16_t totalPhotos = pValues.nPhotos - pValues.nPhotosCounter;
+    Serial.print(F("totalPhotos = "));
+    Serial.println(totalPhotos);
 
-    // mover micropasos
-    for (uint8_t i = 0; i < sizeof(microStepInSession); i++)
-    {
-        if (microStepInSession[i])
-        {
-            _setPrecission(pow(2, i + 1));
-            moveCarriage(BACK, total);
-        }
-    }
+    // milímetros cada paso entero
+    double mmStep = double(MICRON_IN_STEP) / 1000;
+    Serial.print(F("mmStep = "));
+    Serial.println(mmStep, 3);
+
+    // milímetros cada micropaso (1/32 de paso)
+    double mmMicroStep = mmStep / 32;
+    Serial.print(F("mmMicroStep = "));
+    Serial.println(mmMicroStep, 3);
+
+    // milímetros totales = nº fotos x nº de micropasos x milímetros cada micropaso
+    double mmTotal = double(totalPhotos) * double(movSpeed) * mmMicroStep;
+    Serial.print(F("mmTotal = "));
+    Serial.println(mmTotal, 3);
+
+    // pasos completos = milímetros totales / milímetros el paso completo
+    double steps = mmTotal / mmStep;
+    Serial.print(F("steps = "));
+    Serial.println(steps, 3);
+
+    // mover pasos enteros
+    uint16_t wholeSteps = floor(steps);
+    Serial.print(F("wholeSteps = "));
+    Serial.println(wholeSteps);
+
+    _setMinPrecission();
+    moveCarriage(BACK, wholeSteps);
+
+    // calcular cuántos micropasos (1/32 de paso) hay que dar
+    // micropasos completos = parte decimal restante del total de milímetros / milímetros cada micropaso
+    uint16_t wholeMicrosteps = (mmTotal - mmStep * wholeSteps) / mmMicroStep;
+    Serial.print(F("wholeMicrosteps = "));
+    Serial.println(wholeMicrosteps);
+
+    _setMaxPrecission();
+    moveCarriage(BACK, wholeMicrosteps);
 }
 
 // Devuelve false en el caso de que esté activado el final de carril hacia el que avanza
@@ -838,13 +847,12 @@ bool moveCarriage(Direction dir, uint16_t speed)
 
     switch (curMode.curScr)
     {
-        case MOVE_CARRIAGE:
-            speed = 100;
-            _setMinPrecission();
-            break;
-        case FOCUS:
-            _setMaxPrecission();
-            break;
+    case MOVE_CARRIAGE:
+        _setMinPrecission();
+        break;
+    case FOCUS:
+        _setMaxPrecission();
+        break;
     }
 
     // realizar movimiento
@@ -868,7 +876,6 @@ bool moveCarriage(Direction dir, uint16_t speed)
     }
     return canMove;
 }
-
 
 void stepperOff()
 {
@@ -899,48 +906,12 @@ void setNumPhotos(double DoF)
 }
 
 // Realizar los cálculos de distancia entre cada foto y programar la secuencia
-// los pasos y micropasos que debera realizar el motor hasta completar cada desplazamiento.
-// En este punto informamos las variables:
-//      - stepSpeed
-//      - microStepInSession
+// de micropasos que debera realizar el motor hasta completar cada desplazamiento.
 void setStepsByDoF(double DoF)
 {
-    double mmStep = double(MICRON_IN_STEP) / 1000.0;
-    double stepsInDoF = DoF / mmStep;
-
-    Serial.print(F("stepsInDoF= ")); Serial.println(stepsInDoF);
-
-    // configurar velocidad (pasos completos)
-    stepSpeed = uint16_t(floor(stepsInDoF));
-
-    // configurar microstepping, obtener fracciones de paso
-    double remain = double(MICRON_IN_STEP) / 100.0 * (stepsInDoF - stepSpeed);
-    Serial.print(F("remain inicial: ")); Serial.println(remain);
-    double div;
-    for (uint8_t i = 0; i < sizeof(microStepInSession); i++)
-    {
-        div = (double(MICRON_IN_STEP)/100.0) / pow(2, i + 1);
-        uint8_t quotient = remain / div;
-        microStepInSession[i] = (quotient >= 1);
-        if (microStepInSession[i])
-        {
-            Serial.print(F("quotient: ")); Serial.println(quotient);
-            Serial.print(F("div: ")); Serial.println(div);
-            remain = remain - div * quotient;
-            Serial.print(F("remain: ")); Serial.println(remain);
-        }
-        if (remain == 0)
-            break;
-    }
-    double total = 0;
-    for (uint8_t i = 0; i < sizeof(microStepInSession); i++)
-    {
-        Serial.println(microStepInSession[i]);
-        if (microStepInSession[i])
-            total = total + ((double(MICRON_IN_STEP) / 100.0) / pow(2, i + 1));
-    }
-    Serial.print(F("total: ")); Serial.println(total);
-    Serial.print(F("Speed: ")); Serial.println(stepSpeed);
+    double mmStep = double(MICRON_IN_STEP) / 1000;
+    double stepsInDoF = DoF / (mmStep / 32);
+    movSpeed = uint16_t(floor(stepsInDoF));
 }
 
 // Algoritmo de cálculo de la profundidad de campo.
@@ -949,10 +920,13 @@ double _getDoF()
 {
     double m = double(pValues.magnification) / 10.0;
     double dof = 2.0 * sensors[pValues.sensor].CoC * String(NF[pValues.nf]).toDouble() * ((m + 1.0) / (m * m));
-    Serial.print(F("DoF real: ")); Serial.println(dof);
-    Serial.print(F("Reducción de seguridad (%): ")); Serial.println(DOF_SAFE_REDUCTION);
+    Serial.print(F("DoF real: "));
+    Serial.println(dof, 3);
+    Serial.print(F("Reducción de seguridad (%): "));
+    Serial.println(DOF_SAFE_REDUCTION);
     double dofSafe = dof * DOF_SAFE_REDUCTION / 100;
-    Serial.print(F("DoF seguro: ")); Serial.println(dofSafe);
+    Serial.print(F("DoF seguro: "));
+    Serial.println(dofSafe, 3);
     return dofSafe;
 }
 
@@ -1074,20 +1048,7 @@ void _configInterval()
     }
     _LCDprintValue(pValues.interval);
 }
-/*
-void _configStepResol()
-{
-    if (curMode.mode == VIEW)
-    {
-        lcd.clear();
-        lcd.setCursor(0, 0);
-        lcd.print("Resol. paso");
-        lcd.setCursor(0, 1);
-        lcd.print("Valor:");
-    }
-    _LCDprintValue(((pValues.stepResol != 1) ? "1/" : "  ") + String(pValues.stepResol));
-}
-*/
+
 void _configDistCarriage()
 {
     if (curMode.mode == VIEW)
@@ -1184,6 +1145,19 @@ void _factoryReset()
     }
 }
 
+void _displayVersion()
+{
+    if (curMode.mode == VIEW)
+    {
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print(F("Version"));
+        lcd.setCursor(0, 1);
+        lcd.print(F("Valor: "));
+        _LCDprintValue(String(COMPILATION_VERSION));
+    }
+}
+
 void _LCDprintValue(unsigned int value)
 {
     lcd.setCursor(LCD_COLS - String(value).length() - 2, 1);
@@ -1215,42 +1189,42 @@ void _setPrecission(uint8_t precission)
 {
     switch (precission)
     {
-        case 1:
-            digitalWrite(PIN_M0, LOW);
-            digitalWrite(PIN_M1, LOW);
-            digitalWrite(PIN_M2, LOW);
-            Serial.println(F("Paso 1"));
-            break;
-        case 2:
-            digitalWrite(PIN_M0, HIGH);
-            digitalWrite(PIN_M1, LOW);
-            digitalWrite(PIN_M2, LOW);
-            Serial.println(F("Paso 1/2"));
-            break;
-        case 3:
-            digitalWrite(PIN_M0, LOW);
-            digitalWrite(PIN_M1, HIGH);
-            digitalWrite(PIN_M2, LOW);
-            Serial.println(F("Paso 1/4"));
-            break;
-        case 7:
-            digitalWrite(PIN_M0, HIGH);
-            digitalWrite(PIN_M1, HIGH);
-            digitalWrite(PIN_M2, LOW);
-            Serial.println(F("Paso 1/8"));
-            break;
-        case 15:
-            digitalWrite(PIN_M0, LOW);
-            digitalWrite(PIN_M1, LOW);
-            digitalWrite(PIN_M2, HIGH);
-            Serial.println(F("Paso 1/16"));
-            break;
-        case 31:
-            digitalWrite(PIN_M0, HIGH);
-            digitalWrite(PIN_M1, HIGH);
-            digitalWrite(PIN_M2, HIGH);
-            Serial.println(F("Paso 1/32"));
-            break;
+    case 1:
+        digitalWrite(PIN_M0, LOW);
+        digitalWrite(PIN_M1, LOW);
+        digitalWrite(PIN_M2, LOW);
+        Serial.println(F("Paso 1"));
+        break;
+    case 2:
+        digitalWrite(PIN_M0, HIGH);
+        digitalWrite(PIN_M1, LOW);
+        digitalWrite(PIN_M2, LOW);
+        Serial.println(F("Paso 1/2"));
+        break;
+    case 3:
+        digitalWrite(PIN_M0, LOW);
+        digitalWrite(PIN_M1, HIGH);
+        digitalWrite(PIN_M2, LOW);
+        Serial.println(F("Paso 1/4"));
+        break;
+    case 7:
+        digitalWrite(PIN_M0, HIGH);
+        digitalWrite(PIN_M1, HIGH);
+        digitalWrite(PIN_M2, LOW);
+        Serial.println(F("Paso 1/8"));
+        break;
+    case 15:
+        digitalWrite(PIN_M0, LOW);
+        digitalWrite(PIN_M1, LOW);
+        digitalWrite(PIN_M2, HIGH);
+        Serial.println(F("Paso 1/16"));
+        break;
+    case 31:
+        digitalWrite(PIN_M0, HIGH);
+        digitalWrite(PIN_M1, HIGH);
+        digitalWrite(PIN_M2, HIGH);
+        Serial.println(F("Paso 1/32"));
+        break;
     }
 }
 
