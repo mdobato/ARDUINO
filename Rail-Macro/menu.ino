@@ -21,6 +21,7 @@
 #define DELAY_STEPPER 700
 #define DOF_SAFE_REDUCTION 75 // reducción por seguridad al cálculo del DoF real
 #define EMPTY_EPROM 255
+#define NOT_EMPTY_EPROM 0
 
 // PINES
 #define PIN_SHUTTER 6
@@ -397,11 +398,11 @@ void setCommand(Button button)
 void startApp()
 {
     Serial.println(F("Inicio de la aplicación"));
+    curMode.curScr = START;
+    curMode.mode = VIEW;
     stepperOff();
     loadParamValues();
     wakeUp();
-    curMode.curScr = START;
-    curMode.mode = VIEW;
     refreshScreen();
 }
 
@@ -661,7 +662,8 @@ void delayByContinuousKeydown()
 
 void loadParamValues()
 {
-    if (_EEPROMReadInt(0) != EMPTY_EPROM) // Si no es primer uso de la EPROM, cargar los valores de la EPROM
+    Serial.print(F("loadParamValues EPROM - posición (0) = ")); Serial.println(_EEPROMReadByte(0));
+    if (_EEPROMReadByte(0) != EMPTY_EPROM) // Si no es primer uso de la EPROM, cargar los valores de la EPROM
     {
         pValues.nPhotos = _EEPROMReadInt(pValues.nPhotosDirMem);
         pValues.nPhotosCounter = pValues.nPhotos;
@@ -700,6 +702,7 @@ void loadParamValues()
 
 void saveParamValues()
 {
+    Serial.print(F("pantalla: ")); Serial.println(curMode.curScr);
     switch (curMode.curScr)
     {
     case CONFIG_NUM_PHOTOS:
@@ -724,6 +727,7 @@ void saveParamValues()
         break;
     case START:
     case FACTORY_RESET:
+        _EEPROMWriteByte(0, NOT_EMPTY_EPROM);
         _EEPROMWriteInt(pValues.distanceDirMem, pValues.distance);
         _EEPROMWriteInt(pValues.nPhotosDirMem, pValues.nPhotos);
         _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
@@ -731,6 +735,7 @@ void saveParamValues()
         _EEPROMWriteInt(pValues.nfMem, pValues.nf);
         _EEPROMWriteInt(pValues.sensorMem, pValues.sensor);
         _EEPROMWriteInt(pValues.magnificationMem, pValues.magnification);
+        Serial.print(F("Inicializada EPROM - posición (0) = ")); Serial.println(_EEPROMReadByte(0));
         break;
     }
 }
@@ -779,7 +784,7 @@ bool canMoveCarriage(Direction dir)
 }
 
 bool hasCarriageError()
-{
+{ 
     return (digitalRead(PIN_RC_FRONT) == LOW) && (digitalRead(PIN_RC_BACK) == LOW);
 }
 
@@ -1243,4 +1248,15 @@ unsigned int _EEPROMReadInt(int p_address)
     byte highByte = EEPROM.read(p_address + 1);
 
     return ((lowByte << 0) & 0xFF) + ((highByte << 8) & 0xFF00);
+}
+
+unsigned int _EEPROMReadByte(int p_address)
+{
+    byte lowByte = EEPROM.read(p_address);
+
+    return lowByte;
+}
+void _EEPROMWriteByte(int p_address, uint8_t p_value)
+{
+    EEPROM.write(p_address, p_value);
 }
