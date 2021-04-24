@@ -9,7 +9,6 @@
 */
 
 #include <LiquidCrystal_I2C.h>
-#include <Wire.h>
 #include <EEPROM.h>
 
 #define COMPILATION_VERSION "1.0.0" // Major Version . Minor Version . Build version
@@ -17,9 +16,10 @@
 #define LCD_COLS 16
 #define LCD_ROWS 2
 #define MICRON_IN_STEP 40 // micras X paso (200 pasos = 8mm)
-#define DELAY_SHUTTER 400
+#define DELAY_SHUTTER 100
 #define DELAY_STEPPER 700
 #define DOF_SAFE_REDUCTION 75 // reducción por seguridad al cálculo del DoF real
+#define SAFE_PHOTO_TIME 500 // Tiempo de espera antes de mover carro
 #define EMPTY_EPROM 255
 #define NOT_EMPTY_EPROM 0
 
@@ -63,14 +63,15 @@ enum ScreenView : uint8_t
     CONFIG_DISTANCE = 3,
     CONFIG_INTERVAL = 4,
     CONFIG_NF = 5,
-    CONFIG_SENSOR_SIZE = 6,
-    CONFIG_MAGNIFICATION = 7,
-    CONFIG_MIRROR_LOCK_UP = 8,
-    MOVE_CARRIAGE = 9,
-    FOCUS = 10,
-    FACTORY_RESET = 11,
-    VERSION = 12,
-    MAX = 13,
+    CONFIG_SHUTTER_SPEED = 6,
+    CONFIG_SENSOR_SIZE = 7,
+    CONFIG_MAGNIFICATION = 8,
+    CONFIG_MIRROR_LOCK_UP = 9,
+    MOVE_CARRIAGE = 10,
+    FOCUS = 11,
+    FACTORY_RESET = 12,
+    VERSION = 13,
+    MAX = 14,
 
     RUNNING = 101,
     ABORT = 102,
@@ -91,6 +92,27 @@ enum Direction : uint8_t
 {
     FRONT,
     BACK
+};
+
+enum PhotoSequence : uint8_t
+{
+    PREPARE = 0,
+    TAKE = 1,
+    WAIT = 2
+};
+
+struct PhotoPhase
+{
+    PhotoSequence PSec = PREPARE;
+    void Next()
+    {
+        if(PSec == WAIT) PSec = PREPARE;
+        else PSec = (PhotoSequence)((uint8_t)PSec + 1);
+    }
+    void Restart()
+    {
+        PSec = PREPARE;
+    }
 };
 
 struct MenuMode
@@ -121,22 +143,27 @@ struct ParamValues
     uint8_t MLUInc = 1;
     uint8_t MLUMin = 0;
     uint8_t MLUMax = 1;
-    uint8_t MLUMem = 7;
+    uint8_t MLUDirMem = 7;
     uint8_t nf = 7;
     uint8_t nfInc = 1;
     uint8_t nfMin = 0;
     uint8_t nfMax = 9;
-    uint8_t nfMem = 9;
+    uint8_t nfDirMem = 9;
     uint8_t sensor = 0;
     uint8_t sensorInc = 1;
     uint8_t sensorMin = 0;
     uint8_t sensorMax = 3;
-    uint8_t sensorMem = 11;
+    uint8_t sensorDirMem = 11;
     uint8_t magnification = 10;
     uint8_t magnificationInc = 1;
     uint8_t magnificationMin = 10;
     uint8_t magnificationMax = 200;
-    uint8_t magnificationMem = 13;
+    uint8_t magnificationDirMem = 13;
+    uint8_t shutterSpeed = 1;
+    uint8_t shutterSpeedInc = 1;
+    uint8_t shutterSpeedMin = 0;
+    uint8_t shutterSpeedMax = 10;
+    uint8_t shutterSpeedDirMem = 15;
 };
 
 typedef struct
@@ -150,7 +177,9 @@ const Sensor_type sensors[4] = {
     {"APS-H", 0.022f},
     {"APS-C", 0.02f},
     {"3/4", 0.015f}};
+
 const char *NF[] = {"1.0", "1.4", "2", "2.8", "4", "5.6", "8", "11", "16", "22"};
+const uint16_t SHUTTER_SPEED[] = { 1, 2, 4, 8, 15, 30, 60, 125, 250, 500, 1000 };
 
 const uint16_t STEPPER_TIMEOUT = 500;       // milisegundos sin desplazar el carro
 const uint16_t PRC_CANCEL_TIMEOUT = 3000;   // milisegundos sin confirmar cancelación
@@ -168,7 +197,7 @@ ParamValues pValues;
 MenuMode curMode;
 uint8_t backLightStatus = HIGH;
 Button pushButton = NO_PUSH;
-bool prePhoto = true;
+PhotoPhase phFhase;
 uint16_t movSpeed;
 
 /**
@@ -228,15 +257,18 @@ void loop()
     if (curMode.mode == RUN && curMode.curScr != END)
     {
         // Preparar todo antes de disparar la foto
-        if (prePhoto)
+        if (phFhase.PSec == PREPARE)
         {
             preparePhoto();
             nowMillis = millis();
+            Serial.print(F("prePhoto millis()")); Serial.println(nowMillis);
+            phFhase.Next();
         }
 
         // Esperar el intervalo de tiempo definido por el usuario antes de disparar
-        if ((millis() - nowMillis) > pValues.interval)
+        if ((phFhase.PSec == TAKE) && ((millis() - nowMillis) > pValues.interval))
         {
+            Serial.print(F("takePhoto millis()")); Serial.println(millis());
             takePhoto();
             pValues.nPhotosCounter--;
             Serial.println(pValues.nPhotosCounter);
@@ -246,6 +278,15 @@ void loop()
                 endProcess();
             }
             refreshScreen();
+            phFhase.Next();
+        }
+
+        // Aplicar la espera en función de la velocidad de obturación de la captura
+        if ((phFhase.PSec == WAIT) && ((millis() - (nowMillis + long(1000 / SHUTTER_SPEED[pValues.shutterSpeed]))) > pValues.interval))
+        {
+            // preparar el sistema para la siguiente captura
+            Serial.print(F("waitPhoto millis()"));Serial.println(millis());
+            phFhase.Next();
         }
     }
 }
@@ -263,6 +304,7 @@ void delayBySrc(Button pushButton)
     case CONFIG_DISTANCE:
     case CONFIG_INTERVAL:
     case CONFIG_NF:
+    case CONFIG_SHUTTER_SPEED:
     case CONFIG_SENSOR_SIZE:
     case CONFIG_MAGNIFICATION:
     case CONFIG_MIRROR_LOCK_UP:
@@ -360,6 +402,7 @@ void setCommand(Button button)
                     {
                         setNumPhotos(DoF);
                     }
+                    phFhase.Restart();
                 }
             }
             else if (((curMode.curScr != CONFIG_NUM_PHOTOS) || (curMode.curScr == CONFIG_NUM_PHOTOS && pValues.distance == 0)) // si se ha configurado distancia, no se puede editar número de fotos
@@ -398,6 +441,7 @@ void setCommand(Button button)
 void startApp()
 {
     Serial.println(F("Inicio de la aplicación"));
+
     curMode.curScr = START;
     curMode.mode = VIEW;
     stepperOff();
@@ -424,7 +468,6 @@ void endProcess()
 {
     nowMillisAbort = 0;
     _ending();
-    prePhoto = true; // prefijar fase de preparación
     returnCarriagePosition();
     stepperOff();
     curMode.curScr = END;
@@ -523,6 +566,9 @@ void refreshScreen()
     case CONFIG_NF:
         _configNF();
         break;
+    case CONFIG_SHUTTER_SPEED:
+        _configShutterSpeed();
+        break;
     case CONFIG_SENSOR_SIZE:
         _configSensorSize();
         break;
@@ -578,6 +624,10 @@ void incParamValue()
         if (pValues.nf < pValues.nfMax)
             pValues.nf = pValues.nf + pValues.nfInc;
         break;
+    case CONFIG_SHUTTER_SPEED:
+        if (pValues.shutterSpeed < pValues.shutterSpeedMax)
+            pValues.shutterSpeed = pValues.shutterSpeed + pValues.shutterSpeedInc;
+        break;
     case CONFIG_SENSOR_SIZE:
         if (pValues.sensor < pValues.sensorMax)
             pValues.sensor = pValues.sensor + pValues.sensorInc;
@@ -626,6 +676,10 @@ void decParamValue()
     case CONFIG_NF:
         if (pValues.nf > pValues.nfMin)
             pValues.nf = pValues.nf - pValues.nfInc;
+        break;
+    case CONFIG_SHUTTER_SPEED:
+        if (pValues.shutterSpeed > pValues.shutterSpeedMin)
+            pValues.shutterSpeed = pValues.shutterSpeed - pValues.shutterSpeedInc;
         break;
     case CONFIG_SENSOR_SIZE:
         if (pValues.sensor > pValues.sensorMin)
@@ -678,19 +732,23 @@ void loadParamValues()
         Serial.print(F("Cargado de EPROM interval: "));
         Serial.println(pValues.interval);
 
-        pValues.MLU = _EEPROMReadInt(pValues.MLUMem);
+        pValues.MLU = _EEPROMReadInt(pValues.MLUDirMem);
         Serial.print(F("Cargado de EPROM MLU: "));
         Serial.println((pValues.MLU == 0) ? "Off" : "On ");
 
-        pValues.nf = _EEPROMReadInt(pValues.nfMem);
+        pValues.nf = _EEPROMReadInt(pValues.nfDirMem);
         Serial.print(F("Cargado de EPROM nf: "));
         Serial.println(NF[pValues.nf]);
 
-        pValues.sensor = _EEPROMReadInt(pValues.sensorMem);
+        pValues.shutterSpeed = _EEPROMReadInt(pValues.shutterSpeedDirMem);
+        Serial.print(F("Cargado de EPROM shutterSpeed: "));
+        Serial.println(SHUTTER_SPEED[pValues.shutterSpeed]);
+
+        pValues.sensor = _EEPROMReadInt(pValues.sensorDirMem);
         Serial.print(F("Cargado de EPROM sensor: "));
         Serial.println(sensors[pValues.sensor].Name);
 
-        pValues.magnification = _EEPROMReadInt(pValues.magnificationMem);
+        pValues.magnification = _EEPROMReadInt(pValues.magnificationDirMem);
         Serial.print(F("Cargado de EPROM magnification: "));
         Serial.println(double(pValues.magnification / 10.0));
     }
@@ -714,16 +772,19 @@ void saveParamValues()
         _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
         break;
     case CONFIG_NF:
-        _EEPROMWriteInt(pValues.nfMem, pValues.nf);
+        _EEPROMWriteInt(pValues.nfDirMem, pValues.nf);
+        break;
+    case CONFIG_SHUTTER_SPEED:
+        _EEPROMWriteInt(pValues.shutterSpeedDirMem, pValues.shutterSpeed);
         break;
     case CONFIG_SENSOR_SIZE:
-        _EEPROMWriteInt(pValues.sensorMem, pValues.sensor);
+        _EEPROMWriteInt(pValues.sensorDirMem, pValues.sensor);
         break;
     case CONFIG_MAGNIFICATION:
-        _EEPROMWriteInt(pValues.magnificationMem, pValues.magnification);
+        _EEPROMWriteInt(pValues.magnificationDirMem, pValues.magnification);
         break;
     case CONFIG_MIRROR_LOCK_UP:
-        _EEPROMWriteInt(pValues.MLUMem, pValues.MLU);
+        _EEPROMWriteInt(pValues.MLUDirMem, pValues.MLU);
         break;
     case START:
     case FACTORY_RESET:
@@ -731,23 +792,15 @@ void saveParamValues()
         _EEPROMWriteInt(pValues.distanceDirMem, pValues.distance);
         _EEPROMWriteInt(pValues.nPhotosDirMem, pValues.nPhotos);
         _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
-        _EEPROMWriteInt(pValues.MLUMem, pValues.MLU);
-        _EEPROMWriteInt(pValues.nfMem, pValues.nf);
-        _EEPROMWriteInt(pValues.sensorMem, pValues.sensor);
-        _EEPROMWriteInt(pValues.magnificationMem, pValues.magnification);
+        _EEPROMWriteInt(pValues.MLUDirMem, pValues.MLU);
+        _EEPROMWriteInt(pValues.nfDirMem, pValues.nf);
+        _EEPROMWriteInt(pValues.sensorDirMem, pValues.sensor);
+        _EEPROMWriteInt(pValues.magnificationDirMem, pValues.magnification);
         Serial.print(F("Inicializada EPROM - posición (0) = ")); Serial.println(_EEPROMReadByte(0));
         break;
     }
 }
 
-void upMirror()
-{
-    delay(DELAY_SHUTTER);
-    digitalWrite(PIN_SHUTTER, HIGH);
-    delay(DELAY_SHUTTER);
-    digitalWrite(PIN_SHUTTER, LOW);
-    Serial.println(F("Levantando espejo!"));
-}
 
 void preparePhoto()
 {
@@ -758,7 +811,6 @@ void preparePhoto()
         refreshScreen();
         return;
     }
-    prePhoto = false;
 
     stepperOff();
     if (pValues.MLU == 1)
@@ -768,13 +820,18 @@ void preparePhoto()
     Serial.println(F("Foto preparada..."));
 }
 
-void takePhoto()
+void upMirror()
 {
-    prePhoto = true;
     digitalWrite(PIN_SHUTTER, HIGH);
     delay(DELAY_SHUTTER);
     digitalWrite(PIN_SHUTTER, LOW);
+    Serial.println(F("Espejo levantado!"));
+}
+void takePhoto()
+{
+    digitalWrite(PIN_SHUTTER, HIGH);
     delay(DELAY_SHUTTER);
+    digitalWrite(PIN_SHUTTER, LOW);
     Serial.println(F("Foto tomada!"));
 }
 
@@ -1013,7 +1070,7 @@ void _configNumPhotos()
     {
         lcd.clear();
         lcd.setCursor(0, 0);
-        lcd.print(F("Num. fotos(ud)"));
+        lcd.print(F("Num. fotos (ud)"));
         lcd.setCursor(0, 1);
         lcd.print(F("Valor:"));
     }
@@ -1029,7 +1086,7 @@ void _configDistance()
     {
         lcd.clear();
         lcd.setCursor(0, 0);
-        lcd.print(F("Distancia(mm)"));
+        lcd.print(F("Distancia (mm)"));
         //lcd.setCursor(10, 0);
         //lcd.write(byte(0));
         lcd.setCursor(0, 1);
@@ -1047,7 +1104,7 @@ void _configInterval()
     {
         lcd.clear();
         lcd.setCursor(0, 0);
-        lcd.print(F("Intervalo(ms)"));
+        lcd.print(F("Intervalo (ms)"));
         lcd.setCursor(0, 1);
         lcd.print(F("Valor:"));
     }
@@ -1092,6 +1149,22 @@ void _configNF()
     String numF = NF[pValues.nf];
     numF.replace('.', ',');
     _LCDprintValue("  " + numF);
+}
+
+void _configShutterSpeed()
+{
+    if (curMode.mode == VIEW)
+    {
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print(F("Velocidad (s)"));
+        lcd.setCursor(0, 1);
+        lcd.print(F("Valor:"));
+    }
+    uint16_t sSpeed = SHUTTER_SPEED[pValues.shutterSpeed];
+    String separator = (pValues.shutterSpeed > 0) ? " 1/" : "   ";
+    String strSpeed = separator + String(sSpeed);
+    _LCDprintValue(strSpeed);
 }
 
 void _configSensorSize()
