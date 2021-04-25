@@ -16,12 +16,13 @@
 #define LCD_COLS 16
 #define LCD_ROWS 2
 #define MICRON_IN_STEP 40 // micras X paso (200 pasos = 8mm)
-#define DELAY_SHUTTER 100
-#define DELAY_STEPPER 700
+#define SHUTTER_DELAY 100
+#define STEPPER_DELAY 700
+#define KEY_DELAY  300
 #define DOF_SAFE_REDUCTION 75 // reducción por seguridad al cálculo del DoF real
-#define SAFE_PHOTO_TIME 500 // Tiempo de espera antes de mover carro
 #define EMPTY_EPROM 255
 #define NOT_EMPTY_EPROM 0
+#define MILLISECONDS 1000
 
 // PINES
 #define PIN_SHUTTER 6
@@ -35,17 +36,6 @@
 #define PIN_RC_BACK 3
 
 LiquidCrystal_I2C lcd(0x27, 16, 2);
-
-// Carácter de pantalla "Micra"
-/*byte micra[8] = {
-    B00000,
-    B00000,
-    B10001,
-    B10001,
-    B10001,
-    B11110,
-    B10000,
-};*/
 
 enum Button : int8_t
 {
@@ -147,7 +137,7 @@ struct ParamValues
     uint8_t nf = 7;
     uint8_t nfInc = 1;
     uint8_t nfMin = 0;
-    uint8_t nfMax = 9;
+    uint8_t nfMax = 27;
     uint8_t nfDirMem = 9;
     uint8_t sensor = 0;
     uint8_t sensorInc = 1;
@@ -162,7 +152,7 @@ struct ParamValues
     uint8_t shutterSpeed = 1;
     uint8_t shutterSpeedInc = 1;
     uint8_t shutterSpeedMin = 0;
-    uint8_t shutterSpeedMax = 10;
+    uint8_t shutterSpeedMax = 27;
     uint8_t shutterSpeedDirMem = 15;
 };
 
@@ -172,24 +162,26 @@ typedef struct
     float CoC;
 } Sensor_type;
 
-const Sensor_type sensors[4] = {
+const Sensor_type sensors[4] = 
+{
     {"FF", 0.03f},
     {"APS-H", 0.022f},
     {"APS-C", 0.02f},
-    {"3/4", 0.015f}};
+    {"3/4", 0.015f}
+};
 
-const char *NF[] = {"1.0", "1.4", "2", "2.8", "4", "5.6", "8", "11", "16", "22"};
-const uint16_t SHUTTER_SPEED[] = { 1, 2, 4, 8, 15, 30, 60, 125, 250, 500, 1000 };
+const char *NF[] = {"1.0", "1.1", "1.2", "1.4", "1.6", "1.8", "2", "2.2", "2.5", "2.8", "3.2", "3.5", "4", "4.5", "5.0", "5.6", "6.3", "7.1", "8", "9", "10", "11", "13", "14", "16", "18", "20", "22"};
+const uint16_t SHUTTER_SPEED[] = { 1, 2, 4, 5, 6, 8, 10, 13, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250 };
 
 const uint16_t STEPPER_TIMEOUT = 500;       // milisegundos sin desplazar el carro
 const uint16_t PRC_CANCEL_TIMEOUT = 3000;   // milisegundos sin confirmar cancelación
 const uint16_t SCR_TIMEOUT = 30000;         // milisegundos inactiva la pantalla
 const uint16_t KEYDOWN_TIMEOUT = 400;       // milisegundos de pulsado continuo de la tecla
-unsigned long nowMillis = 0;                // guardar tiempo del evento (intervalo entre disparos)
-unsigned long nowMillisAbort = 0;           // guardar tiempo pregunta abortar proceso
-unsigned long nowMillisInactive = 0;        // tiempo desde la última vez que se pulsó un botón
-unsigned long nowMillisStepperInactive = 0; // tiempo desde la última vez que estuvo activo el motor
-unsigned long nowMillisKeydownInactive = 0; // tiempo desde la última vez que se pulsó una tecla
+unsigned long lastMillis = 0;                // guardar tiempo del evento (intervalo entre disparos)
+unsigned long lastMillisAbort = 0;           // guardar tiempo pregunta abortar proceso
+unsigned long lastMillisInactive = 0;        // tiempo desde la última vez que se pulsó un botón
+unsigned long lastMillisStepperInactive = 0; // tiempo desde la última vez que estuvo activo el motor
+unsigned long lastMillisKeydownInactive = 0; // tiempo desde la última vez que se pulsó una tecla
 uint8_t decDelayKeydown = 1;                // Decremento del delay de la pulsación de tecla
 
 bool moveCarriage(Direction dir, uint16_t speed = 1u); // func. prototipo - default parameter speed
@@ -230,7 +222,6 @@ void setup()
     pinMode(PIN_DIR, OUTPUT);  // Motor paso a paso - Direccion
     pinMode(PIN_STEP, OUTPUT); // Motor paso a paso - Pulsos
 
-    //lcd.createChar(0, micra);
     startApp();
 }
 
@@ -260,13 +251,13 @@ void loop()
         if (phFhase.PSec == PREPARE)
         {
             preparePhoto();
-            nowMillis = millis();
-            Serial.print(F("prePhoto millis()")); Serial.println(nowMillis);
+            lastMillis = millis();
+            Serial.print(F("prePhoto millis()")); Serial.println(lastMillis);
             phFhase.Next();
         }
 
         // Esperar el intervalo de tiempo definido por el usuario antes de disparar
-        if ((phFhase.PSec == TAKE) && ((millis() - nowMillis) > pValues.interval))
+        if ((phFhase.PSec == TAKE) && ((millis() - lastMillis) > pValues.interval))
         {
             Serial.print(F("takePhoto millis()")); Serial.println(millis());
             takePhoto();
@@ -282,7 +273,7 @@ void loop()
         }
 
         // Aplicar la espera en función de la velocidad de obturación de la captura
-        if ((phFhase.PSec == WAIT) && ((millis() - (nowMillis + long(1000 / SHUTTER_SPEED[pValues.shutterSpeed]))) > pValues.interval))
+        if ((phFhase.PSec == WAIT) && ((millis() - (lastMillis + long(MILLISECONDS / SHUTTER_SPEED[pValues.shutterSpeed]))) > pValues.interval))
         {
             // preparar el sistema para la siguiente captura
             Serial.print(F("waitPhoto millis()"));Serial.println(millis());
@@ -319,7 +310,7 @@ void delayBySrc(Button pushButton)
     case FOCUS:
         if (curMode.mode != EDIT || (curMode.mode == EDIT && pushButton == PUSH_DOWN))
         {
-            delay(300);
+            delay(KEY_DELAY);
         }
         break;
     }
@@ -336,7 +327,7 @@ void setCommand(Button button)
         }
         else if (curMode.mode == EDIT)
         {
-            nowMillisKeydownInactive = millis();
+            lastMillisKeydownInactive = millis();
             decParamValue();
             if (curMode.curScr == FACTORY_RESET)
             {
@@ -353,7 +344,7 @@ void setCommand(Button button)
         }
         else if (curMode.mode == EDIT)
         {
-            nowMillisKeydownInactive = millis();
+            lastMillisKeydownInactive = millis();
             incParamValue();
             if (curMode.curScr == FACTORY_RESET)
             {
@@ -396,7 +387,7 @@ void setCommand(Button button)
                     curMode.curScr = RUNNING;
                     double DoF = _getDoF();
                     _setMaxPrecission();
-                    setStepsByDoF(DoF);
+                    setSpeedByDoF(DoF);
                     // Distancia tiene prioridad frente a nº de fotos configuradas
                     if (pValues.distance != 0)
                     {
@@ -416,7 +407,7 @@ void setCommand(Button button)
         case RUN:
             if (curMode.curScr == RUNNING)
             {
-                nowMillisAbort = millis();
+                lastMillisAbort = millis();
                 curMode.curScr = ABORT;
                 Serial.println(F("Abortar proceso?"));
             }
@@ -453,7 +444,7 @@ void startApp()
 //
 bool wakeUp()
 {
-    nowMillisInactive = millis(); // ocurrencia última pulsación
+    lastMillisInactive = millis(); // ocurrencia última pulsación
     if (backLightStatus == LOW)
     {
         backLightStatus = HIGH;
@@ -466,7 +457,7 @@ bool wakeUp()
 
 void endProcess()
 {
-    nowMillisAbort = 0;
+    lastMillisAbort = 0;
     _ending();
     returnCarriagePosition();
     stepperOff();
@@ -492,37 +483,37 @@ void checkTimeouts()
     unsigned long ms = millis();
 
     // Controlar inactividad para atenuar pantalla
-    if ((nowMillisInactive != 0) && (ms - nowMillisInactive > SCR_TIMEOUT))
+    if ((lastMillisInactive != 0) && (ms - lastMillisInactive > SCR_TIMEOUT))
     {
         Serial.println(F("Retroiluminación del display desactivada"));
         Serial.println(ms);
-        Serial.println(nowMillisInactive);
+        Serial.println(lastMillisInactive);
         backLightStatus = LOW;
         lcd.noBacklight();
-        nowMillisInactive = 0;
+        lastMillisInactive = 0;
     }
 
     // Tiempo agotado de espera de respuesta - pregunta cancelar proceso
-    if ((nowMillisAbort != 0) && (ms - nowMillisAbort > PRC_CANCEL_TIMEOUT))
+    if ((lastMillisAbort != 0) && (ms - lastMillisAbort > PRC_CANCEL_TIMEOUT))
     {
         Serial.println(F("Cancelado abortar el proceso, sigue la ejecución"));
         curMode.curScr = RUNNING;
         refreshScreen();
-        nowMillisAbort = 0;
+        lastMillisAbort = 0;
     }
 
     // Desactivar el motor pasado un tiempo en modo manual
-    if ((curMode.mode == EDIT) && (nowMillisStepperInactive != 0) && (ms - nowMillisStepperInactive > STEPPER_TIMEOUT))
+    if ((curMode.mode == EDIT) && (lastMillisStepperInactive != 0) && (ms - lastMillisStepperInactive > STEPPER_TIMEOUT))
     {
         Serial.println(F("Motor desactivado"));
         stepperOff();
-        nowMillisStepperInactive = 0;
+        lastMillisStepperInactive = 0;
     }
 
     // Tiempo agotado de continuidad de tecla pulsada
-    if ((nowMillisKeydownInactive != 0) && (curMode.mode == EDIT) && (ms - nowMillisKeydownInactive > KEYDOWN_TIMEOUT))
+    if ((lastMillisKeydownInactive != 0) && (curMode.mode == EDIT) && (ms - lastMillisKeydownInactive > KEYDOWN_TIMEOUT))
     {
-        nowMillisKeydownInactive = 0;
+        lastMillisKeydownInactive = 0;
         decDelayKeydown = 0;
     }
 }
@@ -643,7 +634,7 @@ void incParamValue()
     case MOVE_CARRIAGE:
     case FOCUS:
         moveCarriage(FRONT);
-        nowMillisStepperInactive = millis(); // Registrar tiempo del último movimiento (ahorro de energía motor)
+        lastMillisStepperInactive = millis(); // Registrar tiempo del último movimiento (ahorro de energía motor)
         break;
     case FACTORY_RESET:
         ParamValues pValues2;
@@ -696,14 +687,14 @@ void decParamValue()
     case MOVE_CARRIAGE:
     case FOCUS:
         moveCarriage(BACK);
-        nowMillisStepperInactive = millis(); // Registrar tiempo del último movimiento (ahorro de energía motor)
+        lastMillisStepperInactive = millis(); // Registrar tiempo del último movimiento (ahorro de energía motor)
         break;
     }
 }
 
 void delayByContinuousKeydown()
 {
-    uint16_t timeDelayed = 300;
+    uint16_t timeDelayed = KEY_DELAY;
     if (curMode.mode == EDIT)
     {
         decDelayKeydown += (decDelayKeydown > 250) ? 0 : 10;
@@ -823,14 +814,14 @@ void preparePhoto()
 void upMirror()
 {
     digitalWrite(PIN_SHUTTER, HIGH);
-    delay(DELAY_SHUTTER);
+    delay(SHUTTER_DELAY);
     digitalWrite(PIN_SHUTTER, LOW);
     Serial.println(F("Espejo levantado!"));
 }
 void takePhoto()
 {
     digitalWrite(PIN_SHUTTER, HIGH);
-    delay(DELAY_SHUTTER);
+    delay(SHUTTER_DELAY);
     digitalWrite(PIN_SHUTTER, LOW);
     Serial.println(F("Foto tomada!"));
 }
@@ -924,9 +915,9 @@ bool moveCarriage(Direction dir, uint16_t speed)
         {
             stepperOn();
             digitalWrite(PIN_STEP, HIGH);
-            delayMicroseconds(DELAY_STEPPER);
+            delayMicroseconds(STEPPER_DELAY);
             digitalWrite(PIN_STEP, LOW);
-            delayMicroseconds(DELAY_STEPPER);
+            delayMicroseconds(STEPPER_DELAY);
         }
         else
         {
@@ -969,7 +960,7 @@ void setNumPhotos(double DoF)
 
 // Realizar los cálculos de distancia entre cada foto y programar la secuencia
 // de micropasos que debera realizar el motor hasta completar cada desplazamiento.
-void setStepsByDoF(double DoF)
+void setSpeedByDoF(double DoF)
 {
     double mmStep = double(MICRON_IN_STEP) / 1000;
     double stepsInDoF = DoF / (mmStep / 32);
@@ -1003,7 +994,7 @@ void _start()
 
 void _running()
 {
-    if ((pValues.nPhotosCounter == pValues.nPhotos) || (nowMillisAbort != 0))
+    if ((pValues.nPhotosCounter == pValues.nPhotos) || (lastMillisAbort != 0))
     {
         lcd.clear();
         lcd.setCursor(0, 0);
