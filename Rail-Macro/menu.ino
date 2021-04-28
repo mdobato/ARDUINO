@@ -785,6 +785,7 @@ void saveParamValues()
         _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
         _EEPROMWriteInt(pValues.MLUDirMem, pValues.MLU);
         _EEPROMWriteInt(pValues.nfDirMem, pValues.nf);
+        _EEPROMWriteInt(pValues.shutterSpeedDirMem, pValues.shutterSpeed);
         _EEPROMWriteInt(pValues.sensorDirMem, pValues.sensor);
         _EEPROMWriteInt(pValues.magnificationDirMem, pValues.magnification);
         Serial.print(F("Inicializada EPROM - posición (0) = ")); Serial.println(_EEPROMReadByte(0));
