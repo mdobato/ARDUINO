@@ -12,15 +12,15 @@
 #include <EEPROM.h>
 #include "src/classes/Photocalc/Photocalc.h"
 #include "src/classes/SliderRail/SliderRail.h"
-
+#include "src/classes/CameraShutter/CameraShutter.h"
 
 #define COMPILATION_VERSION "1.0.0" // Major Version . Minor Version . Build version
+#define APP_NAME "Macrobox T v1"
 
 #define LCD_COLS 16
 #define LCD_ROWS 2
-#define SHUTTER_DELAY 100
 #define STEPPER_DELAY 700
-#define KEY_DELAY  300
+#define KEY_DELAY  250
 #define DOF_SAFE_REDUCTION 75 // reducción por seguridad al cálculo del DoF real
 #define EMPTY_EPROM 255
 #define NOT_EMPTY_EPROM 0
@@ -43,6 +43,7 @@
 
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 SliderRail sRail(PIN_RC_FRONT, PIN_RC_BACK, PIN_M0, PIN_M1, PIN_M2, PIN_EN, PIN_DIR, PIN_STEP);
+CameraShutter camShutter(PIN_SHUTTER);
 
 enum Button : int8_t {
     NO_PUSH = -1,
@@ -82,28 +83,6 @@ enum ScreenMode : uint8_t
     EDIT,
     RUN,
     ERROR
-};
-
-
-enum PhotoSequence : uint8_t
-{
-    PREPARE = 0,
-    TAKE = 1,
-    WAIT = 2
-};
-
-struct PhotoPhase
-{
-    PhotoSequence PSec = PREPARE;
-    void Next()
-    {
-        if(PSec == WAIT) PSec = PREPARE;
-        else PSec = (PhotoSequence)((uint8_t)PSec + 1);
-    }
-    void Restart()
-    {
-        PSec = PREPARE;
-    }
 };
 
 struct MenuMode
@@ -177,20 +156,18 @@ const uint16_t SHUTTER_SPEED[] = { 1, 2, 4, 5, 6, 8, 10, 13, 15, 20, 25, 30, 40,
 const uint16_t STEPPER_TIMEOUT = 500;       // milisegundos sin desplazar el carro
 const uint16_t PRC_CANCEL_TIMEOUT = 3000;   // milisegundos sin confirmar cancelación
 const uint16_t SCR_TIMEOUT = 30000;         // milisegundos inactiva la pantalla
-const uint16_t KEYDOWN_TIMEOUT = 400;       // milisegundos de pulsado continuo de la tecla
+const uint16_t KEYDOWN_TIMEOUT = 270;        // milisegundos de pulsado continuo de la tecla
 unsigned long lastMillis = 0;                // guardar tiempo del evento (intervalo entre disparos)
 unsigned long lastMillisAbort = 0;           // guardar tiempo pregunta abortar proceso
 unsigned long lastMillisInactive = 0;        // tiempo desde la última vez que se pulsó un botón
 unsigned long lastMillisStepperInactive = 0; // tiempo desde la última vez que estuvo activo el motor
 unsigned long lastMillisKeydownInactive = 0; // tiempo desde la última vez que se pulsó una tecla
-uint8_t decDelayKeydown = 1;                // Decremento del delay de la pulsación de tecla
+uint16_t decDelayKeydown = 1;                // Decremento del delay de la pulsación de tecla
 
-//bool moveCarriage(Direction dir, uint16_t speed = 1u); // func. prototipo - default parameter speed
 ParamValues pValues;
 MenuMode curMode;
 uint8_t backLightStatus = HIGH;
 Button pushButton = NO_PUSH;
-PhotoPhase phFhase;
 uint16_t movSpeed;
 
 /**
@@ -207,11 +184,6 @@ void setup()
     pinMode(PUSH_LEFT, INPUT);  // Tecla Izq.
     pinMode(PUSH_DOWN, INPUT);  // Tecla Enter
     pinMode(PUSH_RIGHT, INPUT); // Tecla Dcha.
-
-
-    // Cámara
-    pinMode(PIN_SHUTTER, OUTPUT); // Disparador cámara
-
 
     startApp();
 }
@@ -238,105 +210,23 @@ void loop()
     // En modo trabajo, y no está detenido
     if (curMode.mode == RUN && curMode.curScr != END)
     {
-        // Preparar todo antes de disparar la foto
-        if (phFhase.PSec == PREPARE)
-        {
-            preparePhoto();
-            lastMillis = millis();
-            Serial.print(F("prePhoto millis()")); Serial.println(lastMillis);
-            phFhase.Next();
-        }
-
-        // Esperar el intervalo de tiempo definido por el usuario antes de disparar
-        if ((phFhase.PSec == TAKE) && ((millis() - lastMillis) > pValues.interval))
-        {
-            Serial.print(F("takePhoto millis()")); Serial.println(millis());
-            takePhoto();
-            pValues.nPhotosCounter--;
-            Serial.println(pValues.nPhotosCounter);
-
-            if (pValues.nPhotosCounter == 0)
-            {
-                endProcess();
-            }
-            refreshScreen();
-            phFhase.Next();
-        }
-
-        // Aplicar la espera en función de la velocidad de obturación de la captura
-        if ((phFhase.PSec == WAIT) && ((millis() - (lastMillis + long(MILLISECONDS / SHUTTER_SPEED[pValues.shutterSpeed]))) > pValues.interval))
-        {
-            // preparar el sistema para la siguiente captura
-            Serial.print(F("waitPhoto millis()"));Serial.println(millis());
-            phFhase.Next();
-        }
+        runProcess();
     }
 }
 
-// Variar la velocidad de pulsación para algunas teclas según pantalla/modo
-void delayBySrc(Button pushButton)
-{
-    switch (curMode.curScr)
-    {
-    case START:
-    case RUNNING:
-    case ABORT:
-    case END:
-    case CONFIG_NUM_PHOTOS:
-    case CONFIG_DISTANCE:
-    case CONFIG_INTERVAL:
-    case CONFIG_NF:
-    case CONFIG_SHUTTER_SPEED:
-    case CONFIG_SENSOR_SIZE:
-    case CONFIG_MAGNIFICATION:
-    case CONFIG_MIRROR_LOCK_UP:
-    case EOC_ERROR:
-    case CARRIAGE_ERROR:
-    case FACTORY_RESET:
-    case VERSION:
-        delayByContinuousKeydown();
-        break;
-
-    case MOVE_CARRIAGE:
-    case FOCUS:
-        if (curMode.mode != EDIT || (curMode.mode == EDIT && pushButton == PUSH_DOWN))
-        {
-            delay(KEY_DELAY);
-        }
-        break;
-    }
-}
 
 void setCommand(Button button)
 {
     switch (button)
     {
     case PUSH_LEFT:
-        if (curMode.mode == VIEW)
-        {
-            scrMoveLeft();
-        }
-        else if (curMode.mode == EDIT)
-        {
-            lastMillisKeydownInactive = millis();
-            decParamValue();
-            if (curMode.curScr == FACTORY_RESET)
-            {
-                curMode.mode = VIEW;
-                lcd.noBlink();
-            }
-        }
-        break;
-
     case PUSH_RIGHT:
         if (curMode.mode == VIEW)
-        {
-            scrMoveRight();
-        }
+            scrMove(button);
         else if (curMode.mode == EDIT)
         {
             lastMillisKeydownInactive = millis();
-            incParamValue();
+            (button == PUSH_LEFT) ? decParamValue() : incParamValue();
             if (curMode.curScr == FACTORY_RESET)
             {
                 curMode.mode = VIEW;
@@ -376,23 +266,7 @@ void setCommand(Button button)
                 {
                     curMode.mode = RUN;
                     curMode.curScr = RUNNING;
-                    double mg = double(pValues.magnification) / 10.0;
-                    double nf = String(NF[pValues.nf]).toDouble();
-                    double coc = sensors[pValues.sensor].CoC;
-                    double dofSafeReduction = double(DOF_SAFE_REDUCTION) / 100.0;
-                    Photocalc phc = Photocalc(mg, nf, coc, dofSafeReduction);
-                    movSpeed = phc.GetMicroStepsByDoF(double(MICRON_IN_STEP));
-
-                    // Distancia tiene prioridad frente a nº de fotos configuradas
-                    if (pValues.distance != 0) {
-                        uint16_t nPhotos = phc.GetNumberPhotosByDistance(double(pValues.distance));
-                        Serial.print(F("fotos= "));Serial.println(nPhotos);
-
-                        pValues.nPhotos = nPhotos;
-                        pValues.nPhotosCounter = nPhotos;
-                    }
-                    sRail.SetPrecision(SELECT_MAX_MICROSTEP);
-                    phFhase.Restart();
+                    startProcess();
                 }
             }
             else if (((curMode.curScr != CONFIG_NUM_PHOTOS) || (curMode.curScr == CONFIG_NUM_PHOTOS && pValues.distance == 0)) // si se ha configurado distancia, no se puede editar número de fotos
@@ -419,7 +293,6 @@ void setCommand(Button button)
             {
                 curMode.curScr = START;
                 curMode.mode = VIEW;
-                pValues.nPhotosCounter = pValues.nPhotos;
             }
             break;
         }
@@ -431,7 +304,6 @@ void setCommand(Button button)
 void startApp()
 {
     Serial.println(F("Inicio de la aplicación"));
-
     curMode.curScr = START;
     curMode.mode = VIEW;
     sRail.Off();
@@ -440,7 +312,99 @@ void startApp()
     refreshScreen();
 }
 
-//
+// Iniciar la sesión de fotos
+void startProcess()
+{
+    double mg = double(pValues.magnification) / 10.0;
+    double nf = String(NF[pValues.nf]).toDouble();
+    double coc = sensors[pValues.sensor].CoC;
+    double dofSafeReduction = double(DOF_SAFE_REDUCTION) / 100.0;
+    Photocalc phc = Photocalc(mg, nf, coc, dofSafeReduction);
+    movSpeed = phc.GetMicroStepsByDoF(double(MICRON_IN_STEP));
+
+    // Distancia tiene prioridad frente a nº de fotos configuradas
+    if (pValues.distance != 0)
+    {
+        uint16_t nPhotos = phc.GetNumberPhotosByDistance(double(pValues.distance));
+        Serial.print(F("fotos= "));
+        Serial.println(nPhotos);
+        pValues.nPhotos = nPhotos;
+    }
+
+    pValues.nPhotosCounter = pValues.nPhotos; // Reiniciar contador
+    sRail.SetPrecision(SELECT_MAX_MICROSTEP);
+    camShutter.Restart();
+}
+
+// Realizar la sesión de fotos
+void runProcess()
+{
+    // Preparar todo antes de disparar la foto
+    if (camShutter.GetPhase() == PREPARE)
+    {
+        preparePhoto();
+        lastMillis = millis();
+        Serial.print(F("prePhoto millis: "));
+        Serial.println(lastMillis);
+        camShutter.Next();
+    }
+
+    // Esperar el intervalo de tiempo definido por el usuario antes de disparar
+    if ((camShutter.GetPhase() == TAKE) && ((millis() - lastMillis) > pValues.interval))
+    {
+        Serial.print(F("takePhoto millis: "));
+        Serial.println(millis());
+        camShutter.TakePhoto();
+        pValues.nPhotosCounter--;
+        Serial.println(pValues.nPhotosCounter);
+
+        if (pValues.nPhotosCounter == 0)
+        {
+            endProcess();
+        }
+        refreshScreen();
+        camShutter.Next();
+    }
+
+    // Aplicar la espera en función de la velocidad de obturación de la captura
+    if ((camShutter.GetPhase() == WAIT) && ((millis() - (lastMillis + long(MILLISECONDS / SHUTTER_SPEED[pValues.shutterSpeed]))) > pValues.interval))
+    {
+        // preparar el sistema para la siguiente captura
+        Serial.print(F("waitPhoto millis: "));
+        Serial.println(millis());
+        camShutter.Next();
+    }
+}
+
+// Terminar la sesión de fotos
+void endProcess()
+{
+    lastMillisAbort = 0;
+    _ending();
+    returnCarriagePosition();
+    sRail.Off();
+    curMode.curScr = END;
+    wakeUp();
+}
+
+// Moverse a través del menú 
+void scrMove(Button button)
+{
+    if(button == PUSH_LEFT)
+    {
+        curMode.curScr = (ScreenView)((uint8_t)curMode.curScr - 1);
+        if (curMode.curScr == MIN)
+            curMode.curScr = (ScreenView)((uint8_t)MAX - 1);
+    }
+    else
+    {
+        curMode.curScr = (ScreenView)((uint8_t)curMode.curScr + 1);
+        if (curMode.curScr == MAX)
+            curMode.curScr = (ScreenView)((uint8_t)MIN + 1);
+    }
+}
+
+// Activar la pantalla
 bool wakeUp()
 {
     lastMillisInactive = millis(); // ocurrencia última pulsación
@@ -454,27 +418,15 @@ bool wakeUp()
     return false;
 }
 
-void endProcess()
+// Variar la velocidad de pulsación para algunas teclas según pantalla/modo
+void delayBySrc(Button pushButton)
 {
-    lastMillisAbort = 0;
-    _ending();
-    returnCarriagePosition();
-    sRail.Off();
-    curMode.curScr = END;
-}
-
-void scrMoveLeft()
-{
-    curMode.curScr = (ScreenView)((uint8_t)curMode.curScr - 1);
-    if (curMode.curScr == MIN)
-        curMode.curScr = (ScreenView)((uint8_t)MAX - 1);
-}
-
-void scrMoveRight()
-{
-    curMode.curScr = (ScreenView)((uint8_t)curMode.curScr + 1);
-    if (curMode.curScr == MAX)
-        curMode.curScr = (ScreenView)((uint8_t)MIN + 1);
+    if (curMode.mode != EDIT || (curMode.mode == EDIT && pushButton == PUSH_DOWN)){
+        delay(KEY_DELAY);
+    }
+    else if (curMode.curScr != MOVE_CARRIAGE && curMode.curScr != FOCUS){
+        delayByContinuousKeydown();
+    }
 }
 
 void checkTimeouts()
@@ -504,7 +456,7 @@ void checkTimeouts()
     // Desactivar el motor pasado un tiempo en modo manual
     if ((curMode.mode == EDIT) && (lastMillisStepperInactive != 0) && (ms - lastMillisStepperInactive > STEPPER_TIMEOUT))
     {
-        Serial.println(F("Motor desactivado"));
+        Serial.println(F("Motor desactivado - ahorro de energía"));
         sRail.Off();
         lastMillisStepperInactive = 0;
     }
@@ -514,6 +466,7 @@ void checkTimeouts()
     {
         lastMillisKeydownInactive = 0;
         decDelayKeydown = 0;
+        Serial.println(F("Teclado inactivo"));
     }
 }
 
@@ -691,15 +644,17 @@ void decParamValue()
 
 void delayByContinuousKeydown()
 {
-    uint16_t timeDelayed = KEY_DELAY;
+    int timeDelayed = KEY_DELAY;
     if (curMode.mode == EDIT)
     {
         decDelayKeydown += (decDelayKeydown >= KEY_DELAY) ? 0 : 10;
-        timeDelayed = timeDelayed - decDelayKeydown;
-        if (timeDelayed < 0)
-            timeDelayed = 0;
+        timeDelayed -= decDelayKeydown;
+        if (timeDelayed < 10)
+            timeDelayed = 10;
+
+        //Serial.print(F("timeDelayed")); Serial.println(timeDelayed);
+        delay(timeDelayed);
     }
-    delay(timeDelayed);
 }
 
 void loadParamValues()
@@ -804,26 +759,11 @@ void preparePhoto()
 
     sRail.Off();
     if (pValues.MLU == 1)
-    {
-        upMirror();
-    }
+        camShutter.UpMirror();
+
     Serial.println(F("Foto preparada..."));
 }
 
-void upMirror()
-{
-    digitalWrite(PIN_SHUTTER, HIGH);
-    delay(SHUTTER_DELAY);
-    digitalWrite(PIN_SHUTTER, LOW);
-    Serial.println(F("Espejo levantado!"));
-}
-void takePhoto()
-{
-    digitalWrite(PIN_SHUTTER, HIGH);
-    delay(SHUTTER_DELAY);
-    digitalWrite(PIN_SHUTTER, LOW);
-    Serial.println(F("Foto tomada!"));
-}
 
 bool moveCarriageOnWorking()
 {
@@ -885,7 +825,7 @@ void _start()
 {
     lcd.clear();
     lcd.setCursor(0, 0);
-    lcd.print(F("Macrobox T v1"));
+    lcd.print(F(APP_NAME));
     lcd.setCursor(0, 1);
     lcd.print(F("  - Empezar -"));
 }
