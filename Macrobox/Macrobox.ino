@@ -10,12 +10,14 @@
 
 #include <LiquidCrystal_I2C.h>
 #include <EEPROM.h>
+#include "src/classes/Photocalc/Photocalc.h"
+#include "src/classes/SliderRail/SliderRail.h"
+
 
 #define COMPILATION_VERSION "1.0.0" // Major Version . Minor Version . Build version
 
 #define LCD_COLS 16
 #define LCD_ROWS 2
-#define MICRON_IN_STEP 40 // micras X paso (200 pasos = 8mm)
 #define SHUTTER_DELAY 100
 #define STEPPER_DELAY 700
 #define KEY_DELAY  300
@@ -24,21 +26,25 @@
 #define NOT_EMPTY_EPROM 0
 #define MILLISECONDS 1000
 
-// PINES
+// Disparador cámara
 #define PIN_SHUTTER 6
+
+// Driver DRV8825
 #define PIN_M0 10
 #define PIN_M1 9
 #define PIN_M2 8
 #define PIN_EN 11
 #define PIN_STEP 5
 #define PIN_DIR 4
+
+// Finales de carrera
 #define PIN_RC_FRONT 12
 #define PIN_RC_BACK 3
 
 LiquidCrystal_I2C lcd(0x27, 16, 2);
+SliderRail sRail(PIN_RC_FRONT, PIN_RC_BACK, PIN_M0, PIN_M1, PIN_M2, PIN_EN, PIN_DIR, PIN_STEP);
 
-enum Button : int8_t
-{
+enum Button : int8_t {
     NO_PUSH = -1,
     PUSH_LEFT = A2,
     PUSH_DOWN = A1,
@@ -78,11 +84,6 @@ enum ScreenMode : uint8_t
     ERROR
 };
 
-enum Direction : uint8_t
-{
-    FRONT,
-    BACK
-};
 
 enum PhotoSequence : uint8_t
 {
@@ -184,7 +185,7 @@ unsigned long lastMillisStepperInactive = 0; // tiempo desde la última vez que 
 unsigned long lastMillisKeydownInactive = 0; // tiempo desde la última vez que se pulsó una tecla
 uint8_t decDelayKeydown = 1;                // Decremento del delay de la pulsación de tecla
 
-bool moveCarriage(Direction dir, uint16_t speed = 1u); // func. prototipo - default parameter speed
+//bool moveCarriage(Direction dir, uint16_t speed = 1u); // func. prototipo - default parameter speed
 ParamValues pValues;
 MenuMode curMode;
 uint8_t backLightStatus = HIGH;
@@ -207,20 +208,10 @@ void setup()
     pinMode(PUSH_DOWN, INPUT);  // Tecla Enter
     pinMode(PUSH_RIGHT, INPUT); // Tecla Dcha.
 
-    // Final de carrera del carril
-    pinMode(PIN_RC_FRONT, INPUT); // Final carrera frontal
-    pinMode(PIN_RC_BACK, INPUT);  // Final carrera trasero
 
     // Cámara
     pinMode(PIN_SHUTTER, OUTPUT); // Disparador cámara
 
-    // Driver DRV8825
-    pinMode(PIN_M0, OUTPUT);   // Pin de configuración de micropaso
-    pinMode(PIN_M1, OUTPUT);   // Pin de configuración de micropaso
-    pinMode(PIN_M2, OUTPUT);   // Pin de configuración de micropaso
-    pinMode(PIN_EN, OUTPUT);   // Habilitar/deshabilitar motor
-    pinMode(PIN_DIR, OUTPUT);  // Motor paso a paso - Direccion
-    pinMode(PIN_STEP, OUTPUT); // Motor paso a paso - Pulsos
 
     startApp();
 }
@@ -369,14 +360,14 @@ void setCommand(Button button)
             saveParamValues();
             if (curMode.curScr == MOVE_CARRIAGE || curMode.curScr == FOCUS)
             {
-                stepperOff();
+                sRail.Off();
             }
             break;
 
         case VIEW:
             if (curMode.curScr == START)
             {
-                if (hasCarriageError())
+                if (sRail.HasError())
                 {
                     curMode.mode = ERROR;
                     curMode.curScr = CARRIAGE_ERROR;
@@ -385,14 +376,22 @@ void setCommand(Button button)
                 {
                     curMode.mode = RUN;
                     curMode.curScr = RUNNING;
-                    double DoF = _getDoF();
-                    _setMaxPrecission();
-                    setSpeedByDoF(DoF);
+                    double mg = double(pValues.magnification) / 10.0;
+                    double nf = String(NF[pValues.nf]).toDouble();
+                    double coc = sensors[pValues.sensor].CoC;
+                    double dofSafeReduction = double(DOF_SAFE_REDUCTION) / 100.0;
+                    Photocalc phc = Photocalc(mg, nf, coc, dofSafeReduction);
+                    movSpeed = phc.GetMicroStepsByDoF(double(MICRON_IN_STEP));
+
                     // Distancia tiene prioridad frente a nº de fotos configuradas
-                    if (pValues.distance != 0)
-                    {
-                        setNumPhotos(DoF);
+                    if (pValues.distance != 0) {
+                        uint16_t nPhotos = phc.GetNumberPhotosByDistance(double(pValues.distance));
+                        Serial.print(F("fotos= "));Serial.println(nPhotos);
+
+                        pValues.nPhotos = nPhotos;
+                        pValues.nPhotosCounter = nPhotos;
                     }
+                    sRail.SetPrecision(SELECT_MAX_MICROSTEP);
                     phFhase.Restart();
                 }
             }
@@ -435,7 +434,7 @@ void startApp()
 
     curMode.curScr = START;
     curMode.mode = VIEW;
-    stepperOff();
+    sRail.Off();
     loadParamValues();
     wakeUp();
     refreshScreen();
@@ -460,7 +459,7 @@ void endProcess()
     lastMillisAbort = 0;
     _ending();
     returnCarriagePosition();
-    stepperOff();
+    sRail.Off();
     curMode.curScr = END;
 }
 
@@ -506,7 +505,7 @@ void checkTimeouts()
     if ((curMode.mode == EDIT) && (lastMillisStepperInactive != 0) && (ms - lastMillisStepperInactive > STEPPER_TIMEOUT))
     {
         Serial.println(F("Motor desactivado"));
-        stepperOff();
+        sRail.Off();
         lastMillisStepperInactive = 0;
     }
 
@@ -603,9 +602,7 @@ void incParamValue()
         break;
     case CONFIG_DISTANCE:
         if (pValues.distance < pValues.distanceMax)
-        {
             pValues.distance = pValues.distance + pValues.distanceInc;
-        }
         break;
     case CONFIG_INTERVAL:
         if (pValues.interval < pValues.intervalMax)
@@ -633,7 +630,8 @@ void incParamValue()
         break;
     case MOVE_CARRIAGE:
     case FOCUS:
-        moveCarriage(FRONT);
+        sRail.SetPrecision((curMode.curScr == MOVE_CARRIAGE) ? SELECT_FULL_STEP : SELECT_MAX_MICROSTEP);
+        sRail.Move(FRONT);
         lastMillisStepperInactive = millis(); // Registrar tiempo del último movimiento (ahorro de energía motor)
         break;
     case FACTORY_RESET:
@@ -656,9 +654,7 @@ void decParamValue()
         break;
     case CONFIG_DISTANCE:
         if (pValues.distance > pValues.distanceMin)
-        {
             pValues.distance = pValues.distance - pValues.distanceInc;
-        }
         break;
     case CONFIG_INTERVAL:
         if (pValues.interval > pValues.intervalMin)
@@ -686,7 +682,8 @@ void decParamValue()
         break;
     case MOVE_CARRIAGE:
     case FOCUS:
-        moveCarriage(BACK);
+        sRail.SetPrecision((curMode.curScr == MOVE_CARRIAGE) ? SELECT_FULL_STEP : SELECT_MAX_MICROSTEP);
+        sRail.Move(BACK);
         lastMillisStepperInactive = millis(); // Registrar tiempo del último movimiento (ahorro de energía motor)
         break;
     }
@@ -697,7 +694,7 @@ void delayByContinuousKeydown()
     uint16_t timeDelayed = KEY_DELAY;
     if (curMode.mode == EDIT)
     {
-        decDelayKeydown += (decDelayKeydown > 250) ? 0 : 10;
+        decDelayKeydown += (decDelayKeydown >= KEY_DELAY) ? 0 : 10;
         timeDelayed = timeDelayed - decDelayKeydown;
         if (timeDelayed < 0)
             timeDelayed = 0;
@@ -759,6 +756,7 @@ void saveParamValues()
         break;
     case CONFIG_DISTANCE:
         _EEPROMWriteInt(pValues.distanceDirMem, pValues.distance);
+        break;
     case CONFIG_INTERVAL:
         _EEPROMWriteInt(pValues.intervalDirMem, pValues.interval);
         break;
@@ -804,7 +802,7 @@ void preparePhoto()
         return;
     }
 
-    stepperOff();
+    sRail.Off();
     if (pValues.MLU == 1)
     {
         upMirror();
@@ -827,19 +825,9 @@ void takePhoto()
     Serial.println(F("Foto tomada!"));
 }
 
-bool canMoveCarriage(Direction dir)
-{
-    return (dir == FRONT && digitalRead(PIN_RC_FRONT) == HIGH) || (dir == BACK && digitalRead(PIN_RC_BACK) == HIGH);
-}
-
-bool hasCarriageError()
-{ 
-    return (digitalRead(PIN_RC_FRONT) == LOW) && (digitalRead(PIN_RC_BACK) == LOW);
-}
-
 bool moveCarriageOnWorking()
 {
-    if (!moveCarriage(FRONT, movSpeed))
+    if (!sRail.Move(FRONT, movSpeed))
         return false;
     return true;
 }
@@ -859,7 +847,7 @@ void returnCarriagePosition()
     Serial.println(mmStep, 3);
 
     // milímetros cada micropaso (1/32 de paso)
-    double mmMicroStep = mmStep / 32;
+    double mmMicroStep = mmStep / MICROSTEP_MAX_VALUE;
     Serial.print(F("mmMicroStep = "));
     Serial.println(mmMicroStep, 3);
 
@@ -878,8 +866,8 @@ void returnCarriagePosition()
     Serial.print(F("wholeSteps = "));
     Serial.println(wholeSteps);
 
-    _setMinPrecission();
-    moveCarriage(BACK, wholeSteps);
+    sRail.SetPrecision(SELECT_FULL_STEP);
+    sRail.Move(BACK, wholeSteps);
 
     // calcular cuántos micropasos (1/32 de paso) hay que dar
     // micropasos completos = parte decimal restante del total de milímetros / milímetros cada micropaso
@@ -887,102 +875,11 @@ void returnCarriagePosition()
     Serial.print(F("wholeMicrosteps = "));
     Serial.println(wholeMicrosteps);
 
-    _setMaxPrecission();
-    moveCarriage(BACK, wholeMicrosteps);
+    sRail.SetPrecision(SELECT_MAX_MICROSTEP);
+    sRail.Move(BACK, wholeMicrosteps);
 }
 
-// Devuelve false en el caso de que esté activado el final de carril hacia el que avanza
-bool moveCarriage(Direction dir, uint16_t speed)
-{
-    bool canMove = true;
 
-    // Establecer sentido
-    digitalWrite(PIN_DIR, (dir == FRONT) ? HIGH : LOW);
-
-    switch (curMode.curScr)
-    {
-    case MOVE_CARRIAGE:
-        _setMinPrecission();
-        break;
-    case FOCUS:
-        _setMaxPrecission();
-        break;
-    }
-
-    // realizar movimiento
-    for (int i = 0; i < speed; i++)
-    {
-        if (canMoveCarriage(dir))
-        {
-            stepperOn();
-            digitalWrite(PIN_STEP, HIGH);
-            delayMicroseconds(STEPPER_DELAY);
-            digitalWrite(PIN_STEP, LOW);
-            delayMicroseconds(STEPPER_DELAY);
-        }
-        else
-        {
-            Serial.println(F("Imposible mover: final de carrera"));
-            stepperOff();
-            canMove = false;
-            break;
-        }
-    }
-    return canMove;
-}
-
-void stepperOff()
-{
-    if (digitalRead(PIN_EN) == LOW)
-    {
-        digitalWrite(PIN_EN, HIGH);
-        Serial.println(F("Motor desactivado!"));
-    }
-}
-void stepperOn()
-{
-    if (digitalRead(PIN_EN) == HIGH)
-    {
-        digitalWrite(PIN_EN, LOW);
-        Serial.println(F("Motor activado!"));
-    }
-}
-
-// Calcular número de fotos necesarias de acuerdo a la profundidad de campo
-void setNumPhotos(double DoF)
-{
-    Serial.print(F("fotos= "));
-    Serial.println(int(ceil(double(pValues.distance) / DoF)));
-
-    uint16_t nPhotos = uint16_t(ceil(double(pValues.distance) / DoF));
-    pValues.nPhotos = nPhotos;
-    pValues.nPhotosCounter = nPhotos;
-}
-
-// Realizar los cálculos de distancia entre cada foto y programar la secuencia
-// de micropasos que debera realizar el motor hasta completar cada desplazamiento.
-void setSpeedByDoF(double DoF)
-{
-    double mmStep = double(MICRON_IN_STEP) / 1000;
-    double stepsInDoF = DoF / (mmStep / 32);
-    movSpeed = uint16_t(floor(stepsInDoF));
-}
-
-// Algoritmo de cálculo de la profundidad de campo.
-// Incorpora una reducción segura sobre el cálculo obtenido debido al movimiento mecánico inexacto de los micropasos
-double _getDoF()
-{
-    double m = double(pValues.magnification) / 10.0;
-    double dof = 2.0 * sensors[pValues.sensor].CoC * String(NF[pValues.nf]).toDouble() * ((m + 1.0) / (m * m));
-    Serial.print(F("DoF real: "));
-    Serial.println(dof, 3);
-    Serial.print(F("Reducción de seguridad (%): "));
-    Serial.println(DOF_SAFE_REDUCTION);
-    double dofSafe = dof * DOF_SAFE_REDUCTION / 100;
-    Serial.print(F("DoF seguro: "));
-    Serial.println(dofSafe, 3);
-    return dofSafe;
-}
 
 void _start()
 {
@@ -1079,8 +976,6 @@ void _configDistance()
         lcd.clear();
         lcd.setCursor(0, 0);
         lcd.print(F("Distancia (mm)"));
-        //lcd.setCursor(10, 0);
-        //lcd.write(byte(0));
         lcd.setCursor(0, 1);
         lcd.print(F("Valor:"));
     }
@@ -1244,59 +1139,6 @@ void _LCDprintValue(String value)
     lcd.print(value);
 }
 
-void _setMaxPrecission()
-{
-    _setPrecission(31);
-}
-void _setMinPrecission()
-{
-    _setPrecission(1);
-}
-
-// Ojo: la función POW retorna un double, al usar switch se necesita un entero o enumerado,
-//      pero al pasar de double a int se pierde una unidad
-void _setPrecission(uint8_t precission)
-{
-    switch (precission)
-    {
-    case 1:
-        digitalWrite(PIN_M0, LOW);
-        digitalWrite(PIN_M1, LOW);
-        digitalWrite(PIN_M2, LOW);
-        Serial.println(F("Paso 1"));
-        break;
-    case 2:
-        digitalWrite(PIN_M0, HIGH);
-        digitalWrite(PIN_M1, LOW);
-        digitalWrite(PIN_M2, LOW);
-        Serial.println(F("Paso 1/2"));
-        break;
-    case 3:
-        digitalWrite(PIN_M0, LOW);
-        digitalWrite(PIN_M1, HIGH);
-        digitalWrite(PIN_M2, LOW);
-        Serial.println(F("Paso 1/4"));
-        break;
-    case 7:
-        digitalWrite(PIN_M0, HIGH);
-        digitalWrite(PIN_M1, HIGH);
-        digitalWrite(PIN_M2, LOW);
-        Serial.println(F("Paso 1/8"));
-        break;
-    case 15:
-        digitalWrite(PIN_M0, LOW);
-        digitalWrite(PIN_M1, LOW);
-        digitalWrite(PIN_M2, HIGH);
-        Serial.println(F("Paso 1/16"));
-        break;
-    case 31:
-        digitalWrite(PIN_M0, HIGH);
-        digitalWrite(PIN_M1, HIGH);
-        digitalWrite(PIN_M2, HIGH);
-        Serial.println(F("Paso 1/32"));
-        break;
-    }
-}
 
 void _EEPROMWriteInt(int p_address, unsigned int p_value)
 {

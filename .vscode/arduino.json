@@ -1,5 +1,5 @@
 {
-    "sketch": "Rail-Macro\\menu.ino",
+    "sketch": "Macrobox\\Macrobox.ino",
     "board": "arduino:avr:nano",
     "port": "COM4",
     "configuration": "cpu=atmega328"
