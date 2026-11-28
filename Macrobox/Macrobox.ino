@@ -11,44 +11,22 @@
 #include "src/classes/CameraShutter/CameraShutter.h"
 #include "src/classes/Photocalc/Photocalc.h"
 #include "src/classes/ScreenMenu/ScreenMenu.h"
-
-// ---------- Pines físicos ----------
-#define PIN_SHUTTER 6
-#define PIN_M0 10
-#define PIN_M1 9
-#define PIN_M2 8
-#define PIN_EN 11
-#define PIN_STEP 5
-#define PIN_DIR 4
-#define PIN_RC_FRONT 3
-#define PIN_RC_BACK 12
-
-// ---------- Tiempos ----------
-#define KEY_DELAY 300
-#define STEPPER_TIMEOUT 500
-#define PRC_CANCEL_TIMEOUT 3000
-#define SCR_TIMEOUT 30000
-#define KEYDOWN_TIMEOUT 400
-#define MILLISECONDS 1000
-#define MICRON_IN_STEP 40
-
-#define EMPTY_EPROM 255
-#define NOT_EMPTY_EPROM 0
+#include "src/config/Config.h"
 
 enum Button : int8_t
 {
     NO_PUSH = -1,
-    PUSH_LEFT = A2,
-    PUSH_DOWN = A1,
-    PUSH_RIGHT = A0
+    PUSH_LEFT = Config::Pins::buttonLeft,
+    PUSH_DOWN = Config::Pins::buttonDown,
+    PUSH_RIGHT = Config::Pins::buttonRight
 };
 
 ParamValues pValues;
 ScreenMenu screenMenu(&pValues);
-SliderRail sliderRail(PIN_RC_FRONT, PIN_RC_BACK,
-                      PIN_M0, PIN_M1, PIN_M2,
-                      PIN_EN, PIN_DIR, PIN_STEP);
-CameraShutter cameraShutter(PIN_SHUTTER);
+SliderRail sliderRail(Config::Pins::rcFront, Config::Pins::rcBack,
+                      Config::Pins::m0, Config::Pins::m1, Config::Pins::m2,
+                      Config::Pins::enable, Config::Pins::dir, Config::Pins::step);
+CameraShutter cameraShutter(Config::Pins::shutter);
 
 unsigned long lastMillis = 0;
 unsigned long lastMillisAbort = 0;
@@ -75,7 +53,7 @@ void delayByContinuousKeydown();
 // Se ejecuta una sola vez al encender o reiniciar el Arduino.
 void setup()
 {
-    Serial.begin(115200);
+    Serial.begin(Config::Communication::serialBaudRate);
 
     pinMode(PUSH_LEFT, INPUT);
     pinMode(PUSH_DOWN, INPUT);
@@ -231,34 +209,34 @@ void loop()
 
         ScreenView view = screenMenu.GetView();
         if (screenMenu.IsEditMode() && (view == MOVE_CARRIAGE || view == FOCUS))
-            delay(KEY_DELAY);
+            delay(Config::Timing::keyDelay);
         else
             delayByContinuousKeydown();
     }
 
     unsigned long ms = millis();
 
-    if (lastMillisInactive != 0 && ms - lastMillisInactive > SCR_TIMEOUT)
+    if (lastMillisInactive != 0 && ms - lastMillisInactive > Config::Timing::screenTimeout)
     {
         screenMenu.SetNoBacklight();
         lastMillisInactive = 0;
     }
 
-    if (lastMillisAbort != 0 && ms - lastMillisAbort > PRC_CANCEL_TIMEOUT)
+    if (lastMillisAbort != 0 && ms - lastMillisAbort > Config::Timing::processCancelTimeout)
     {
         screenMenu.SetRunningView();
         lastMillisAbort = 0;
     }
 
     if (screenMenu.IsEditMode() && lastMillisStepperInactive != 0 &&
-        ms - lastMillisStepperInactive > STEPPER_TIMEOUT)
+        ms - lastMillisStepperInactive > Config::Timing::stepperTimeout)
     {
         sliderRail.Off();
         lastMillisStepperInactive = 0;
     }
 
     if (lastMillisKeydownInactive != 0 && screenMenu.IsEditMode() &&
-        ms - lastMillisKeydownInactive > KEYDOWN_TIMEOUT)
+        ms - lastMillisKeydownInactive > Config::Timing::keydownTimeout)
     {
         lastMillisKeydownInactive = 0;
         decDelayKeydown = 1;
@@ -287,7 +265,7 @@ void loop()
         }
 
         if (cameraShutter.GetPhase() == WAIT &&
-            millis() - (lastMillis + MILLISECONDS / SHUTTER_SPEED[pValues.shutterSpeed]) > pValues.interval)
+            millis() - (lastMillis + Config::milliseconds / SHUTTER_SPEED[pValues.shutterSpeed]) > pValues.interval)
         {
             cameraShutter.Next();
         }
@@ -306,11 +284,11 @@ Button readButtons()
 // Reduce el retraso al mantener pulsada una tecla en modo edición.
 void delayByContinuousKeydown()
 {
-    uint16_t timeDelayed = KEY_DELAY;
+    uint16_t timeDelayed = Config::Timing::keyDelay;
 
     if (screenMenu.IsEditMode())
     {
-        decDelayKeydown += (decDelayKeydown >= KEY_DELAY) ? 0 : 10;
+        decDelayKeydown += (decDelayKeydown >= Config::Timing::keyDelay) ? 0 : 10;
         timeDelayed = timeDelayed - decDelayKeydown;
         if (timeDelayed < 0) timeDelayed = 0;
     }
@@ -336,7 +314,7 @@ void setWorkingParameters()
         pValues.nPhotosCounter = pValues.nPhotos;
     }
 
-    movSpeed = photocalc.GetMicroStepsByDoF(MICRON_IN_STEP);
+    movSpeed = photocalc.GetMicroStepsByDoF(Config::micronInStep);
     if (movSpeed == 0) movSpeed = 1;
 
     sliderRail.SetPrecision(31);
@@ -392,7 +370,7 @@ void endProcess()
 void returnCarriagePosition()
 {
     uint16_t totalPhotos = pValues.nPhotos - pValues.nPhotosCounter;
-    double mmStep = double(MICRON_IN_STEP) / 1000;
+    double mmStep = double(Config::micronInStep) / 1000;
     double mmMicroStep = mmStep / 32;
     double mmTotal = double(totalPhotos) * double(movSpeed) * mmMicroStep;
     double steps = mmTotal / mmStep;
@@ -426,7 +404,7 @@ uint16_t EEPROMReadInt(int address)
 // Carga los ajustes guardados; si está vacío, guarda los valores predeterminados.
 void loadParamValues()
 {
-    if (EEPROM.read(0) != EMPTY_EPROM)
+    if (EEPROM.read(0) != Config::emptyEeprom)
     {
         pValues.nPhotos = EEPROMReadInt(pValues.nPhotosDirMem);
         pValues.distance = EEPROMReadInt(pValues.distanceDirMem);
@@ -454,5 +432,5 @@ void saveParamValues()
     EEPROMWriteInt(pValues.shutterSpeedDirMem, pValues.shutterSpeed);
     EEPROMWriteInt(pValues.sensorDirMem, pValues.sensor);
     EEPROMWriteInt(pValues.magnificationDirMem, pValues.magnification);
-    EEPROM.write(0, NOT_EMPTY_EPROM);
+    EEPROM.write(0, Config::notEmptyEeprom);
 }

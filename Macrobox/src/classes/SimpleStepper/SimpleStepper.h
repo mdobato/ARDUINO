@@ -3,7 +3,6 @@
 
 #include <stdint.h>
 
-#define MICRON_IN_STEP 40       // micras X paso (200 pasos = 8mm)
 #define MICROSTEP_MAX_VALUE 32  // 1/32 de paso, 0,056º
 #define SELECT_FULL_STEP 1      // Pasos completos, 1,8º
 #define SELECT_MAX_MICROSTEP 31 // 1/32 de paso, 0,056º

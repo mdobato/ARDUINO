@@ -1,6 +1,6 @@
 #include "Photocalc.h"
 
-#include <cmath>
+#include <math.h>
 
 Photocalc::Photocalc(double magnification, double f, double coc,
                      double dofSafeReduction, int microStepSize)
@@ -41,7 +41,7 @@ uint16_t Photocalc::GetNumberPhotosByDistance(double distance)
         return 0;
     }
 
-    double numberPhotos = std::ceil(distance / dof);
+    double numberPhotos = ceil(distance / dof);
     if (numberPhotos >= UINT16_MAX)
     {
         return UINT16_MAX;
@@ -71,5 +71,5 @@ uint16_t Photocalc::GetMicroStepsByDoF(uint16_t micronInStep)
         return UINT16_MAX;
     }
 
-    return static_cast<uint16_t>(std::floor(microStepsInDoF));
+    return static_cast<uint16_t>(floor(microStepsInDoF));
 }

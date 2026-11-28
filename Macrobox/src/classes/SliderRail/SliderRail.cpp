@@ -1,3 +1,5 @@
+#include <Arduino.h>
+
 #include "SliderRail.h"
 
 SliderRail::SliderRail(uint8_t lsFront, uint8_t lsBack,
