@@ -1,0 +1,14 @@
+[
+{
+  "directory": "D:/ARDUINO/Macrobox/build-ninja",
+  "command": "C:\\PROGRA~1\\MIB055~1\\2022\\COMMUN~1\\VC\\Tools\\MSVC\\1444~1.352\\bin\\Hostx64\\x64\\cl.exe  /nologo /TP -ID:\\ARDUINO\\Macrobox\\src\\classes\\Photocalc /DWIN32 /D_WINDOWS /GR /EHsc /Zi /Ob0 /Od /RTC1 -MDd /FoCMakeFiles\\macrobox_tests.dir\\tests\\test_photocalc.cpp.obj /FdCMakeFiles\\macrobox_tests.dir\\ /FS -c D:\\ARDUINO\\Macrobox\\tests\\test_photocalc.cpp",
+  "file": "D:\\ARDUINO\\Macrobox\\tests\\test_photocalc.cpp",
+  "output": "CMakeFiles\\macrobox_tests.dir\\tests\\test_photocalc.cpp.obj"
+},
+{
+  "directory": "D:/ARDUINO/Macrobox/build-ninja",
+  "command": "C:\\PROGRA~1\\MIB055~1\\2022\\COMMUN~1\\VC\\Tools\\MSVC\\1444~1.352\\bin\\Hostx64\\x64\\cl.exe  /nologo /TP -ID:\\ARDUINO\\Macrobox\\src\\classes\\Photocalc /DWIN32 /D_WINDOWS /GR /EHsc /Zi /Ob0 /Od /RTC1 -MDd /FoCMakeFiles\\macrobox_tests.dir\\src\\classes\\Photocalc\\Photocalc.cpp.obj /FdCMakeFiles\\macrobox_tests.dir\\ /FS -c D:\\ARDUINO\\Macrobox\\src\\classes\\Photocalc\\Photocalc.cpp",
+  "file": "D:\\ARDUINO\\Macrobox\\src\\classes\\Photocalc\\Photocalc.cpp",
+  "output": "CMakeFiles\\macrobox_tests.dir\\src\\classes\\Photocalc\\Photocalc.cpp.obj"
+}
+]

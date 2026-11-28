@@ -1,7 +1,7 @@
 #ifndef SIMPLESTEPPER_H
 #define SIMPLESTEPPER_H
 
-#include <Arduino.h>
+#include <stdint.h>
 
 #define MICRON_IN_STEP 40       // micras X paso (200 pasos = 8mm)
 #define MICROSTEP_MAX_VALUE 32  // 1/32 de paso, 0,056º

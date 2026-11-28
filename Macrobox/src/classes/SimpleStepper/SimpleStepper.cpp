@@ -2,7 +2,7 @@
 
 
 
-SimpleStepper::SimpleStepper(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t enable, uint8_t dir, uint8_t step, uint16_t delayMicroSeconds = 700)
+SimpleStepper::SimpleStepper(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t enable, uint8_t dir, uint8_t step, uint16_t delayMicroSeconds)
 {
     this->m_m0 = m0;
     this->m_m1 = m1;
@@ -61,6 +61,12 @@ void SimpleStepper::Off()
 
 void SimpleStepper::SetPrecission(uint8_t precission)
 {
+    if (precission != 1 && precission != 2 && precission != 3 &&
+        precission != 7 && precission != 15 && precission != 31)
+    {
+        return;
+    }
+
     switch (precission)
     {
     case 1:

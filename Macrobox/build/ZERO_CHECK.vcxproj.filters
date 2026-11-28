@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="D:\ARDUINO\Macrobox\build\CMakeFiles\b633a3c2f492329a82b286d687ec9faa\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{0550AA19-8F98-3008-8AC9-967D09D2BDEB}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

@@ -1,34 +1,24 @@
-
 #ifndef PHOTOCALC_H
 #define PHOTOCALC_H
 
-#include <Arduino.h>
+#include <stdint.h>
 
-class Photocalc {
-    
-    private:
+class Photocalc
+{
+private:
+    double m_magnification;
+    double m_coc;
+    double m_f;
+    double m_dofSafeReduction;
+    double m_microStepSize;
 
-        double m_magnification;
-        double m_coc;
-        double m_f;
-        double m_dofSafeReduction;  
-        double m_microStepSize;      
+public:
+    Photocalc(double magnification, double f, double coc,
+              double dofSafeReduction = 0.75, int microStepSize = 32);
 
-    public:
-
-        // Constructor    
-        Photocalc(double magnification, double f, double coc);
-        Photocalc(double magnification, double f, double coc, double dofSafeReduction = 1.0, int microStepSize = 32);
-
-        // Calcula el nº de micropasos en función del DoF (profundidad de campo) y micras por cada paso
-        uint16_t GetMicroStepsByDoF(uint16_t micronInStep);
-
-        // Calcular número de fotos necesarias de acuerdo a la profundidad de campo
-        uint16_t GetNumberPhotosByDistance(double distance);
-
-        // Algoritmo de cálculo de la profundidad de campo.
-        // Incorpora una reducción segura sobre el cálculo obtenido debido al movimiento mecánico inexacto de los micropasos
-        double GetDoF();
+    uint16_t GetMicroStepsByDoF(uint16_t micronInStep);
+    uint16_t GetNumberPhotosByDistance(double distance);
+    double GetDoF();
 };
 
 #endif

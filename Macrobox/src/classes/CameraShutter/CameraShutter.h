@@ -1,7 +1,7 @@
 #ifndef CAMERASHUTTER_H
 #define CAMERASHUTTER_H
 
-#include <Arduino.h>
+#include <stdint.h>
 
 #define SHUTTER_DELAY 100       // Duración de la activación
 
@@ -32,7 +32,7 @@ class CameraShutter
 
     private:
 
-        double m_shutter;
+        uint8_t m_shutter;
         Photophase m_phase;
 
     public:

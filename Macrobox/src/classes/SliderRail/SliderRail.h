@@ -1,8 +1,8 @@
 #ifndef SLIDERRAIL_H
 #define SLIDERRAIL_H
 
-#include <Arduino.h>
-#include "..\SimpleStepper\SimpleStepper.h"
+#include <stdint.h>
+#include "../SimpleStepper/SimpleStepper.h"
 
 
 enum Direction : uint8_t
@@ -16,7 +16,7 @@ class SliderRail
 
     private:
 
-        SimpleStepper *m_stepper;
+        SimpleStepper m_stepper;
 
         // limit switchs
         uint8_t m_lsFront;
