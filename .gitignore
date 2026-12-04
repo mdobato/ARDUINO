@@ -1,1 +1,10 @@
 /*.EXE
+
+# Generated Arduino and CMake build outputs
+/ArduinoOutput/
+/Macrobox/build/
+/Macrobox/build-ninja/
+
+# Local-only hardware export files
+/Gerber_PCB_Macrobox.zip
+/Untitled Sketch 3.fzz
