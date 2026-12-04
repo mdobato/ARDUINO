@@ -4,6 +4,7 @@
 /ArduinoOutput/
 /Macrobox/build/
 /Macrobox/build-ninja/
+/Rail-Macro/
 
 # Local-only hardware export files
 /Gerber_PCB_Macrobox.zip
