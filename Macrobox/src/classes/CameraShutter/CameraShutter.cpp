@@ -5,9 +5,13 @@
 
 CameraShutter::CameraShutter(uint8_t shutter)
 {
-    // Constructor: guarda el pin de disparo y lo configura como salida.
     this->m_shutter = shutter;
-    pinMode(shutter, OUTPUT); // Disparador cámara
+}
+
+void CameraShutter::Begin()
+{
+    digitalWrite(this->m_shutter, LOW);
+    pinMode(this->m_shutter, OUTPUT);
 }
 
 Photosequence CameraShutter::GetPhase()

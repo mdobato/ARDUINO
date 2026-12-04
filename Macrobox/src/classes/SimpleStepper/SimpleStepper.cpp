@@ -13,15 +13,24 @@ SimpleStepper::SimpleStepper(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t enable,
     this->m_dir = dir;
     this->m_step = step;
     this->m_delayMicroSeconds = delayMicroSeconds;
+}
+
+void SimpleStepper::Begin()
+{
+    digitalWrite(this->m_enable, HIGH);
+    digitalWrite(this->m_m0, LOW);
+    digitalWrite(this->m_m1, LOW);
+    digitalWrite(this->m_m2, LOW);
+    digitalWrite(this->m_dir, LOW);
+    digitalWrite(this->m_step, LOW);
 
     // Driver DRV8825
-    pinMode(m0, OUTPUT);       // Pin de configuración de micropaso
-    pinMode(m1, OUTPUT);       // Pin de configuración de micropaso
-    pinMode(m2, OUTPUT);       // Pin de configuración de micropaso
-    pinMode(enable, OUTPUT);   // Habilitar/deshabilitar motor
-    pinMode(dir, OUTPUT);      // Motor paso a paso - Direccion
-    pinMode(step, OUTPUT);     // Motor paso a paso - Pulsos
-
+    pinMode(this->m_m0, OUTPUT);
+    pinMode(this->m_m1, OUTPUT);
+    pinMode(this->m_m2, OUTPUT);
+    pinMode(this->m_enable, OUTPUT);
+    pinMode(this->m_dir, OUTPUT);
+    pinMode(this->m_step, OUTPUT);
 }
 
 void SimpleStepper::Move()

@@ -9,8 +9,13 @@ SliderRail::SliderRail(uint8_t lsFront, uint8_t lsBack,
       m_lsFront(lsFront),
       m_lsBack(lsBack)
 {
-    pinMode(lsFront, INPUT);
-    pinMode(lsBack, INPUT);
+}
+
+void SliderRail::Begin()
+{
+    pinMode(this->m_lsFront, INPUT);
+    pinMode(this->m_lsBack, INPUT);
+    this->m_stepper.Begin();
 }
 
 bool SliderRail::Move(Direction dir, uint16_t hits)

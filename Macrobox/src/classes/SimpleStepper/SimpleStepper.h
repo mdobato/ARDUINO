@@ -24,6 +24,8 @@ class SimpleStepper
         // Constructor
         SimpleStepper(uint8_t m0, uint8_t m1, uint8_t m2, uint8_t enable, uint8_t dir, uint8_t step, uint16_t delayMicroSeconds = 700);
 
+        void Begin();
+
         // Mueve un pulso
         void Move();
 

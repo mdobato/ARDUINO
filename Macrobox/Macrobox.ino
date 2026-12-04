@@ -34,7 +34,7 @@ unsigned long lastMillisInactive = 0;
 unsigned long lastMillisStepperInactive = 0;
 unsigned long lastMillisKeydownInactive = 0;
 uint16_t movSpeed = 1;
-uint8_t decDelayKeydown = 1;
+uint16_t decDelayKeydown = 1;
 Button pushButton = NO_PUSH;
 
 void EEPROMWriteInt(int address, uint16_t value);
@@ -58,6 +58,10 @@ void setup()
     pinMode(PUSH_LEFT, INPUT);
     pinMode(PUSH_DOWN, INPUT);
     pinMode(PUSH_RIGHT, INPUT);
+
+    sliderRail.Begin();
+    cameraShutter.Begin();
+    screenMenu.Begin();
 
     loadParamValues();
     pValues.nPhotosCounter = pValues.nPhotos;
@@ -209,7 +213,10 @@ void loop()
 
         ScreenView view = screenMenu.GetView();
         if (screenMenu.IsEditMode() && (view == MOVE_CARRIAGE || view == FOCUS))
-            delay(Config::Timing::keyDelay);
+        {
+            if (pushButton == PUSH_DOWN)
+                delay(Config::Timing::keyDelay);
+        }
         else
             delayByContinuousKeydown();
     }
@@ -288,9 +295,14 @@ void delayByContinuousKeydown()
 
     if (screenMenu.IsEditMode())
     {
-        decDelayKeydown += (decDelayKeydown >= Config::Timing::keyDelay) ? 0 : 10;
-        timeDelayed = timeDelayed - decDelayKeydown;
-        if (timeDelayed < 0) timeDelayed = 0;
+        if (decDelayKeydown < Config::Timing::keyDelay)
+        {
+            decDelayKeydown += 10;
+            if (decDelayKeydown > Config::Timing::keyDelay)
+                decDelayKeydown = Config::Timing::keyDelay;
+        }
+
+        timeDelayed = Config::Timing::keyDelay - decDelayKeydown;
     }
 
     delay(timeDelayed);

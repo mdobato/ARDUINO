@@ -7,7 +7,10 @@ ScreenMenu::ScreenMenu(ParamValues *paramValues)
     this->mode = VIEW;
     this->view = START;
     this->backLightStatus = HIGH;
+}
 
+void ScreenMenu::Begin()
+{
     this->lcd->init();
     this->lcd->backlight();
 }

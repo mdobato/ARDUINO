@@ -26,6 +26,8 @@ class SliderRail
         // Constructor
         SliderRail(uint8_t lsFront, uint8_t lsBack, uint8_t m0, uint8_t m1, uint8_t m2, uint8_t enable, uint8_t dir, uint8_t step);
 
+        void Begin();
+
         // Desliza un número de veces (hits) en sentido dir
         bool Move(Direction dir, uint16_t hits = 1u);
 

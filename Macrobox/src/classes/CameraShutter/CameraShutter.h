@@ -41,6 +41,8 @@ class CameraShutter
         // Constructor
         CameraShutter(uint8_t shutter);
 
+        void Begin();
+
         Photosequence GetPhase();
 
         void Next();

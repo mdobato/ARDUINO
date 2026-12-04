@@ -82,6 +82,8 @@ public:
     // Constructor
     ScreenMenu(ParamValues *pValues);
 
+    void Begin();
+
     ScreenMode GetMode();
     ScreenView GetView();
 
