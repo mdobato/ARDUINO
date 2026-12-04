@@ -1,0 +1,72 @@
+[
+  {
+    "Sourcefile": null,
+    "Include": "",
+    "Includepath": "C:\\Users\\Miguel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.6\\cores\\arduino"
+  },
+  {
+    "Sourcefile": null,
+    "Include": "",
+    "Includepath": "C:\\Users\\Miguel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.6\\variants\\eightanaloginputs"
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\Macrobox.ino.cpp",
+    "Include": "LiquidCrystal_I2C.h",
+    "Includepath": "C:\\Users\\Miguel\\Documents\\Arduino\\libraries\\LiquidCrystal_I2C-1.1.2"
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\Macrobox.ino.cpp",
+    "Include": "Wire.h",
+    "Includepath": "C:\\Users\\Miguel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.6\\libraries\\Wire\\src"
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\Macrobox.ino.cpp",
+    "Include": "EEPROM.h",
+    "Includepath": "C:\\Users\\Miguel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.6\\libraries\\EEPROM\\src"
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\Macrobox.ino.cpp",
+    "Include": "",
+    "Includepath": null
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\src\\classes\\CameraShutter\\CameraShutter.cpp",
+    "Include": "",
+    "Includepath": null
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\src\\classes\\Photocalc\\Photocalc.cpp",
+    "Include": "",
+    "Includepath": null
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\src\\classes\\ScreenMenu\\ScreenMenu.cpp",
+    "Include": "",
+    "Includepath": null
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\src\\classes\\SimpleStepper\\SimpleStepper.cpp",
+    "Include": "",
+    "Includepath": null
+  },
+  {
+    "Sourcefile": "D:\\ARDUINO\\ArduinoOutput\\sketch\\src\\classes\\SliderRail\\SliderRail.cpp",
+    "Include": "",
+    "Includepath": null
+  },
+  {
+    "Sourcefile": "C:\\Users\\Miguel\\Documents\\Arduino\\libraries\\LiquidCrystal_I2C-1.1.2\\LiquidCrystal_I2C.cpp",
+    "Include": "",
+    "Includepath": null
+  },
+  {
+    "Sourcefile": "C:\\Users\\Miguel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.6\\libraries\\Wire\\src\\Wire.cpp",
+    "Include": "",
+    "Includepath": null
+  },
+  {
+    "Sourcefile": "C:\\Users\\Miguel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.6\\libraries\\Wire\\src\\utility\\twi.c",
+    "Include": "",
+    "Includepath": null
+  }
+]

@@ -1,0 +1,4 @@
+D:/ARDUINO/Macrobox/build/CMakeFiles/macrobox_tests.dir
+D:/ARDUINO/Macrobox/build/CMakeFiles/RUN_TESTS.dir
+D:/ARDUINO/Macrobox/build/CMakeFiles/ALL_BUILD.dir
+D:/ARDUINO/Macrobox/build/CMakeFiles/ZERO_CHECK.dir
