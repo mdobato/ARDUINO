@@ -1,4 +1,0 @@
-D:/ARDUINO/Macrobox/build-ninja/CMakeFiles/macrobox_tests.dir
-D:/ARDUINO/Macrobox/build-ninja/CMakeFiles/test.dir
-D:/ARDUINO/Macrobox/build-ninja/CMakeFiles/edit_cache.dir
-D:/ARDUINO/Macrobox/build-ninja/CMakeFiles/rebuild_cache.dir
