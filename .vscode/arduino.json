@@ -1,7 +1,7 @@
 {
     "sketch": "Macrobox\\Macrobox.ino",
     "board": "arduino:avr:nano",
-    "port": "COM5",
-    "configuration": "cpu=atmega328old",
+    "port": "COM6",
+    "configuration": "cpu=atmega328",
     "output": "ArduinoOutput"
 }
