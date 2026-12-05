@@ -12,6 +12,14 @@ The captured images are intended to be combined into a focus-stacked photograph 
 - Triggers a compatible camera shutter.
 - Provides an on-device menu for configuring capture parameters.
 
+## Visual documentation
+
+![Macrobox T](docs/images/macrobox-1.jpeg)
+
+[View the complete graphical documentation](docs/project-documentation.md), including hardware, schematics, operation, and the focus-stacking result.
+
+[Watch the automated motorized camera slider demo](docs/media/demo.mp4).
+
 ## Hardware and dependencies
 
 - Arduino Nano with the ATmega328P and the old bootloader, as configured for this project.
