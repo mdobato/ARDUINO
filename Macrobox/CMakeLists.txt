@@ -11,6 +11,7 @@ add_executable(macrobox_tests
 )
 
 target_include_directories(macrobox_tests PRIVATE
+    tests
     src/classes/Photocalc
     src/classes/AppGlobal
 )
@@ -21,3 +22,15 @@ set_target_properties(macrobox_tests PROPERTIES
 )
 
 add_test(NAME PhotocalcTests COMMAND macrobox_tests)
+
+if(CMAKE_CONFIGURATION_TYPES)
+    set(TEST_CONFIG_ARG "-C" "$<CONFIG>")
+else()
+    set(TEST_CONFIG_ARG "")
+endif()
+
+add_custom_target(run_tests ALL
+    COMMAND ${CMAKE_CTEST_COMMAND} --test-dir "${CMAKE_BINARY_DIR}"
+            --output-on-failure ${TEST_CONFIG_ARG}
+    DEPENDS macrobox_tests
+)

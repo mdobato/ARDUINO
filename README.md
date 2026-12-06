@@ -42,6 +42,9 @@ cmake --build Macrobox/build
 ctest --test-dir Macrobox/build --output-on-failure
 ```
 
+The CMake build runs `PhotocalcTests` automatically after compiling the test
+executable. A build fails if the test executable reports a test failure.
+
 ## Board schematic
 
 The board design is included as a Fritzing project: [Placa_rail_macro.fzz](./Placa_rail_macro.fzz).
