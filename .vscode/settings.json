@@ -1,3 +1,9 @@
 {
-    "cmake.sourceDirectory": "D:/ARDUINO/Macrobox"
+    "cmake.sourceDirectory": "D:/ARDUINO/Macrobox",
+    "C_Cpp.default.configurationName": "Macrobox Test (MSVC)",
+    "C_Cpp.default.compileCommands": "D:/ARDUINO/Macrobox/build/compile_commands.json",
+    "C_Cpp.default.compilerPath": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\MSVC\\14.44.35207\\bin\\Hostx64\\x64\\cl.exe",
+    "C_Cpp.default.intelliSenseMode": "windows-msvc-x64",
+    "C_Cpp.default.cStandard": "c11",
+    "C_Cpp.default.cppStandard": "c++17"
 }

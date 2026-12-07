@@ -20,8 +20,6 @@ void SliderRail::Begin()
 
 bool SliderRail::Move(Direction dir, uint16_t hits)
 {
-    bool canMove = true;
-
     if (dir == FRONT)
         this->m_stepper.SetClockwise();
     else
@@ -29,20 +27,24 @@ bool SliderRail::Move(Direction dir, uint16_t hits)
 
     for (uint16_t i = 0; i < hits; i++)
     {
-        if (this->CanMove(dir))
-        {
-            this->m_stepper.Move();
-        }
-        else
+        if (!this->CanMove(dir))
         {
             Serial.println(F("Imposible mover: final de carrera"));
             this->m_stepper.Off();
-            canMove = false;
-            break;
+            return false;
+        }
+
+        this->m_stepper.Move();
+
+        if (!this->CanMove(dir))
+        {
+            Serial.println(F("Imposible mover: final de carrera"));
+            this->m_stepper.Off();
+            return false;
         }
     }
 
-    return canMove;
+    return true;
 }
 
 bool SliderRail::CanMove(Direction dir)

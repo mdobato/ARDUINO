@@ -110,6 +110,40 @@ void TestMicroSteps()
                 "Invalid micro-step divisor");
 }
 
+void TestParameterCombinations()
+{
+    Photocalc narrowAperture(1.0, 22.0, 0.03, 0.75, 32);
+    Photocalc wideAperture(1.0, 1.0, 0.03, 0.75, 32);
+    Photocalc smallSensor(1.0, 2.2, 0.015, 0.75, 32);
+    Photocalc highMagnification(20.0, 2.2, 0.03, 0.75, 32);
+
+    ExpectTrue(narrowAperture.GetDoF() > wideAperture.GetDoF(),
+                "A larger F-number increases DoF");
+    ExpectTrue(smallSensor.GetDoF() < Photocalc(1.0, 2.2, 0.03, 0.75, 32).GetDoF(),
+                "A smaller sensor circle of confusion reduces DoF");
+    ExpectTrue(highMagnification.GetDoF() <
+                Photocalc(1.0, 2.2, 0.03, 0.75, 32).GetDoF(),
+                "Greater magnification reduces DoF");
+
+    Photocalc standard(1.0, 2.2, 0.03, 0.75, 32);
+    ExpectTrue(standard.GetNumberPhotosByDistance(0.198) >= 1,
+                "One DoF segment covers a short distance");
+    ExpectEqual(standard.GetNumberPhotosByDistance(1.0), 6,
+                 "Distance is converted from mm to photo count");
+}
+
+void TestInvalidCalculatedInputs()
+{
+    Photocalc nanInput(std::numeric_limits<double>::quiet_NaN(),
+                        2.2, 0.03, 0.75, 32);
+    Photocalc negativeReduction(1.0, 2.2, 0.03, -0.75, 32);
+
+    ExpectNear(nanInput.GetDoF(), 0.0, 0.000001,
+                "NaN inputs produce no DoF");
+    ExpectNear(negativeReduction.GetDoF(), 0.0, 0.000001,
+                "Negative safe reduction produces no DoF");
+}
+
 void TestSensorTable()
 {
     ExpectTrue(std::strcmp(sensors[0].Name, "FF") == 0,
@@ -190,6 +224,8 @@ int main()
     TestSafeReduction();
     TestPhotoCount();
     TestMicroSteps();
+    TestParameterCombinations();
+    TestInvalidCalculatedInputs();
     TestSensorTable();
     TestParamValuesDefaults();
     TestEEPROMEncoding();

@@ -14,9 +14,14 @@ Photocalc::Photocalc(double magnification, double f, double coc,
 
 double Photocalc::GetDoF()
 {
-    if (this->m_magnification <= 0.0 ||
+    if (!isfinite(this->m_magnification) ||
+        !isfinite(this->m_coc) ||
+        !isfinite(this->m_f) ||
+        !isfinite(this->m_dofSafeReduction) ||
+        this->m_magnification <= 0.0 ||
         this->m_coc <= 0.0 ||
-        this->m_f <= 0.0)
+        this->m_f <= 0.0 ||
+        this->m_dofSafeReduction <= 0.0)
     {
         return 0.0;
     }
@@ -25,12 +30,13 @@ double Photocalc::GetDoF()
                  ((this->m_magnification + 1.0) /
                   (this->m_magnification * this->m_magnification));
 
-    return dof * this->m_dofSafeReduction;
+    dof *= this->m_dofSafeReduction;
+    return isfinite(dof) && dof > 0.0 ? dof : 0.0;
 }
 
 uint16_t Photocalc::GetNumberPhotosByDistance(double distance)
 {
-    if (distance <= 0.0)
+    if (!isfinite(distance) || distance <= 0.0)
     {
         return 0;
     }
@@ -52,7 +58,9 @@ uint16_t Photocalc::GetNumberPhotosByDistance(double distance)
 
 uint16_t Photocalc::GetMicroStepsByDoF(uint16_t micronInStep)
 {
-    if (micronInStep == 0 || this->m_microStepSize <= 0)
+    if (micronInStep == 0 ||
+        !isfinite(this->m_microStepSize) ||
+        this->m_microStepSize <= 0)
     {
         return 0;
     }

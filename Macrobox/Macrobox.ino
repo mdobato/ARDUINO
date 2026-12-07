@@ -44,7 +44,7 @@ void saveParamValues();
 void endProcess();
 void returnCarriagePosition();
 bool moveCarriage(Direction dir, uint16_t hits);
-void preparePhoto();
+bool preparePhoto();
 void takePhoto();
 void setWorkingParameters();
 Button readButtons();
@@ -251,30 +251,46 @@ void loop()
 
     if (screenMenu.IsRunning())
     {
-        if (cameraShutter.GetPhase() == PREPARE)
+        // Check the forward limit throughout the photo sequence.
+        if (!sliderRail.CanMove(FRONT))
         {
-            preparePhoto();
-            lastMillis = millis();
-            cameraShutter.Next();
+            sliderRail.Off();
+            screenMenu.SetEOCErrorMode();
         }
-
-        if (cameraShutter.GetPhase() == TAKE &&
-            millis() - lastMillis > pValues.interval)
+        else
         {
-            takePhoto();
-            pValues.nPhotosCounter--;
+            if (cameraShutter.GetPhase() == PREPARE)
+            {
+                if (preparePhoto())
+                {
+                    lastMillis = millis();
+                    cameraShutter.Next();
+                }
+            }
 
-            if (pValues.nPhotosCounter == 0)
-                endProcess();
+            if (cameraShutter.GetPhase() == TAKE &&
+                (millis() - lastMillis) >= pValues.interval)
+            {
+                takePhoto();
+                pValues.nPhotosCounter--;
 
-            screenMenu.RefreshRunningView();
-            cameraShutter.Next();
-        }
+                if (pValues.nPhotosCounter == 0)
+                {
+                    endProcess();
+                }
+                else
+                {
+                    lastMillis = millis();
+                    screenMenu.RefreshRunningView();
+                    cameraShutter.Next();
+                }
+            }
 
-        if (cameraShutter.GetPhase() == WAIT &&
-            millis() - (lastMillis + Config::milliseconds / SHUTTER_SPEED[pValues.shutterSpeed]) > pValues.interval)
-        {
-            cameraShutter.Next();
+            if (cameraShutter.GetPhase() == WAIT &&
+                (millis() - lastMillis) >= pValues.interval)
+            {
+                cameraShutter.Next();
+            }
         }
     }
 }
@@ -333,18 +349,20 @@ void setWorkingParameters()
 }
 
 // Mueve el carril y levanta el espejo si está configurado.
-void preparePhoto()
+bool preparePhoto()
 {
     if (!moveCarriage(FRONT, movSpeed))
     {
         screenMenu.SetEOCErrorMode();
-        return;
+        return false;
     }
 
     sliderRail.Off();
 
     if (pValues.MLU == 1)
         cameraShutter.UpMirror();
+
+    return true;
 }
 
 // Ordena a la cámara realizar una captura.
