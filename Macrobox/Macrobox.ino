@@ -264,6 +264,9 @@ void loop()
                 if (preparePhoto())
                 {
                     lastMillis = millis();
+                    Serial.print(F("Espera previa iniciada: intervalo="));
+                    Serial.print((unsigned long)pValues.interval);
+                    Serial.println(F(" ms"));
                     cameraShutter.Next();
                 }
             }
@@ -271,25 +274,51 @@ void loop()
             if (cameraShutter.GetPhase() == TAKE &&
                 (millis() - lastMillis) >= pValues.interval)
             {
+                Serial.print(F("Espera previa completada: transcurrido="));
+                Serial.print((unsigned long)(millis() - lastMillis));
+                Serial.println(F(" ms; inicia disparo"));
+
+                lastMillis = millis();
                 takePhoto();
                 pValues.nPhotosCounter--;
+                screenMenu.RefreshRunningView();
+                cameraShutter.Next();
 
                 if (pValues.nPhotosCounter == 0)
                 {
-                    endProcess();
+                    Serial.println(F("Ultima foto: esperando antes de devolver el carril"));
                 }
-                else
+                Serial.println(F("Espera de exposicion iniciada desde el disparo"));
+
+                if (cameraShutter.GetPhase() == WAIT)
                 {
-                    lastMillis = millis();
-                    screenMenu.RefreshRunningView();
-                    cameraShutter.Next();
+                    uint32_t exposureMs =
+                        GetShutterExposureMilliseconds(pValues.shutterSpeed);
+
+                    Serial.print(F("Espera posterior solo de exposicion: objetivo="));
+                    Serial.print((unsigned long)exposureMs);
+                    Serial.println(F(" ms"));
                 }
             }
 
-            if (cameraShutter.GetPhase() == WAIT &&
-                (millis() - lastMillis) >= pValues.interval)
+            if (cameraShutter.GetPhase() == WAIT)
             {
-                cameraShutter.Next();
+                uint32_t exposureWaitMs =
+                    GetShutterExposureMilliseconds(pValues.shutterSpeed);
+                uint32_t elapsedWaitMs = millis() - lastMillis;
+
+                if (elapsedWaitMs >= exposureWaitMs)
+                {
+                    Serial.print(F("Espera de exposicion completada: transcurrido="));
+                    Serial.print((unsigned long)elapsedWaitMs);
+                    Serial.print(F(" ms (objetivo="));
+                    Serial.print((unsigned long)exposureWaitMs);
+                    Serial.println(F(" ms)"));
+                    cameraShutter.Next();
+
+                    if (pValues.nPhotosCounter == 0)
+                        endProcess();
+                }
             }
         }
     }

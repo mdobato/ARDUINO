@@ -34,6 +34,19 @@ const uint16_t SHUTTER_SPEED[] =
     100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250
 };
 
+constexpr uint8_t SHUTTER_SPEED_COUNT =
+    sizeof(SHUTTER_SPEED) / sizeof(SHUTTER_SPEED[0]);
+constexpr uint16_t MILLISECONDS_PER_SECOND = 1000;
+
+inline uint32_t GetShutterExposureMilliseconds(uint8_t index)
+{
+    if (index >= SHUTTER_SPEED_COUNT)
+        return 0;
+
+    uint16_t shutterSpeed = SHUTTER_SPEED[index];
+    return (MILLISECONDS_PER_SECOND + shutterSpeed - 1) / shutterSpeed;
+}
+
 struct ParamValues
 {
     uint16_t nPhotos = 100;

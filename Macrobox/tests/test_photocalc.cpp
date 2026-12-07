@@ -212,8 +212,20 @@ void TestShutterSpeedTable()
 {
     ExpectEqual(SHUTTER_SPEED[0], 1,
                 "First shutter value");
-    ExpectEqual(SHUTTER_SPEED[27], 1250,
+    ExpectEqual(SHUTTER_SPEED[SHUTTER_SPEED_COUNT - 1], 1250,
                 "Last shutter value");
+}
+
+void TestShutterExposureMilliseconds()
+{
+    ExpectEqual(GetShutterExposureMilliseconds(0), 1000,
+                "One-second exposure");
+    ExpectEqual(GetShutterExposureMilliseconds(1), 500,
+                "One-half-second exposure");
+    ExpectEqual(GetShutterExposureMilliseconds(SHUTTER_SPEED_COUNT - 1), 1,
+                "One-over-1250 exposure rounded to milliseconds");
+    ExpectEqual(GetShutterExposureMilliseconds(SHUTTER_SPEED_COUNT), 0,
+                "Invalid exposure index");
 }
 }
 
@@ -231,6 +243,7 @@ int main()
     TestEEPROMEncoding();
     TestEEPROMMinAndMaxValues();
     TestShutterSpeedTable();
+    TestShutterExposureMilliseconds();
 
     if (failures != 0)
     {
