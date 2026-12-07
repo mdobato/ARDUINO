@@ -20,6 +20,8 @@ The captured images are intended to be combined into a focus-stacked photograph 
 
 [View the complete graphical documentation](docs/project-documentation.md), including hardware, schematics, operation, and the focus-stacking result.
 
+[Download the user manual (Spanish, DOCX)](docs/manual-de-instrucciones-de-usuario.docx).
+
 [Watch the automated motorized camera slider demo](docs/media/demo.mp4).
 
 ## Hardware and dependencies
