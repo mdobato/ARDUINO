@@ -16,6 +16,8 @@ The captured images are intended to be combined into a focus-stacked photograph 
 
 ![Macrobox T](docs/images/macrobox-1.jpeg)
 
+[View inside the Macrobox T](docs/images/internals.jpeg): shows the internal components of the device.
+
 [View the complete graphical documentation](docs/project-documentation.md), including hardware, schematics, operation, and the focus-stacking result.
 
 [Watch the automated motorized camera slider demo](docs/media/demo.mp4).
